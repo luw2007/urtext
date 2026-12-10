@@ -196,6 +196,12 @@ the query. `URTEXT_UI_PAGE_SIZE` sets the positive-integer server page size
 (default 20). It is internal server/UI configuration, not part of the public
 `UiRenderConfig` package API.
 
+`URTEXT_UI_LANG` selects the UI copy: `en` (default) or `zh`. It is read once,
+before the port binds, so an unsupported value exits with `[invalid_env]`
+instead of silently falling back to English. Status vocabulary (`pass`, `fail`,
+`pending`, `stale`, `high`, `low`), command syntax, and the AI-explanation
+headings follow the same setting — the CLI's own output is unaffected.
+
 Workspace-level unmapped detection remains visible on every console-family
 page. The compact notice links back to `/`; exact `urtext map` / `urtext ack`
 remediation appears once, in the corresponding paginated human-queue row. A

@@ -103,17 +103,27 @@ describe('importable CLI run', () => {
         'Affected clauses (direct + reverse closure):',
         '  [direct] specs/x/spec.md#C001',
         '  [direct] specs/x/spec.md#C002',
+        'Affected tasks: none',
       ])
       logs.length = 0
       expect(run(['impact', 'specs/x/spec.md#C002'])).toBe(0)
       expect(logs).toEqual(['No clause refs specs/x/spec.md#C002 and no task cites it.'])
+      // A live leaf clause and a clause nobody declares must not share an
+      // answer: C002 above is genuinely undepended-on, C999 does not exist.
+      logs.length = 0
+      expect(run(['impact', 'specs/x/spec.md#C999'])).toBe(1)
+      expect(logs).toEqual([])
+      expect(errors.at(-1)).toContain('No live clause specs/x/spec.md#C999')
       expect(run(['impact', 'specs/x/spec.md#FR999'])).toBe(1)
       expect(errors.at(-1)).toContain('No live requirement specs/x/spec.md#FR999')
       expect(run(['impact', 'specs/x/spec.md#FR1x'])).toBe(1)
       expect(errors.at(-1)).toContain('<spec-path>#FR<n>')
       logs.length = 0
       expect(run(['impact', 'specs/x/spec.md#FR002'])).toBe(0)
-      expect(logs).toEqual(['Affected clauses (direct + reverse closure): none'])
+      expect(logs).toEqual([
+        'Affected clauses (direct + reverse closure): none',
+        'Affected tasks: none',
+      ])
     } finally {
       process.chdir(previous)
     }

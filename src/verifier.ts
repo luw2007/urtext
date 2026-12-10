@@ -81,6 +81,12 @@ export interface VerifyReport {
   counts: { pass: number; fail: number; pending: number }
   /** Verdicts served from prior evidence; 0 unless `--incremental`. */
   reusedCount: number
+  /**
+   * Why reuse was impossible this run, when it was. Present only when the
+   * workspace fingerprint could not be computed — a full run that silently
+   * ignores `--incremental` is indistinguishable from one with no cache hit.
+   */
+  reuseDisabledReason?: string
 }
 
 interface ReadyClauseRow {
@@ -141,11 +147,15 @@ const git = (args: string[], cwd: string): string | null => {
  * suite ever approaches the full-run budget. Git-ignored runtime inputs remain
  * outside this ceiling, so incremental reuse stays explicit and opt-in.
  */
-const workspaceFingerprint = (workspaceRoot: string): string | null => {
+type Fingerprint = { hash: string } | { hash: null; reason: string }
+
+const workspaceFingerprint = (workspaceRoot: string): Fingerprint => {
   const head = git(['rev-parse', 'HEAD'], workspaceRoot)
   const dirty = git(['diff', 'HEAD', '--binary'], workspaceRoot)
   const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], workspaceRoot)
-  if (head === null || dirty === null || untracked === null) return null
+  if (head === null || dirty === null || untracked === null) {
+    return { hash: null, reason: 'git could not describe the working tree' }
+  }
   const hash = createHash('sha256')
     .update(process.version)
     .update('\u0000')
@@ -163,10 +173,15 @@ const workspaceFingerprint = (workspaceRoot: string): string | null => {
     try {
       hash.update(readFileSync(join(workspaceRoot, path)))
     } catch {
-      return null
+      // A directory, symlink or unreadable file among the untracked paths.
+      // Reuse is off for the whole run, so say which path caused it.
+      return {
+        hash: null,
+        reason: `untracked path \`${path}\` could not be read as a file — gitignore it to enable reuse`,
+      }
     }
   }
-  return hash.digest('hex')
+  return { hash: hash.digest('hex') }
 }
 
 interface ReusableEvidence {
@@ -242,7 +257,8 @@ export const verifyWorkspace = (
 
   // Always stamp the fingerprint so a plain full `verify` primes later
   // incremental runs; only the reuse LOOKUP is gated on the flag.
-  const preFingerprint = workspaceFingerprint(workspaceRoot)
+  const pre = workspaceFingerprint(workspaceRoot)
+  const preFingerprint = pre.hash
   const reusable =
     options?.incremental === true && preFingerprint !== null
       ? reusableEvidence(db, preFingerprint)
@@ -271,10 +287,9 @@ export const verifyWorkspace = (
 
   // An edit landing while oracles ran means the evidence no longer describes
   // the current tree; stamp NULL so such rows are never reusable.
+  const post = workspaceFingerprint(workspaceRoot)
   const stampFingerprint =
-    preFingerprint !== null && workspaceFingerprint(workspaceRoot) === preFingerprint
-      ? preFingerprint
-      : null
+    preFingerprint !== null && post.hash === preFingerprint ? preFingerprint : null
 
   const verdicts: ClauseVerdict[] = []
   const counts = { pass: 0, fail: 0, pending: 0 }
@@ -370,5 +385,6 @@ export const verifyWorkspace = (
     manualShare: total > 0 ? manualCount / total : null,
     counts,
     reusedCount,
+    ...(pre.hash === null ? { reuseDisabledReason: pre.reason } : {}),
   }
 }

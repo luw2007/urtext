@@ -10,7 +10,7 @@ two mechanisms address those gaps: **meta-audit** re-reads the evidence, and the
 
 Urtext can export its JSON package (`urtext audit --export`) for an external
 auditor, or invoke one selected local headless client with `urtext audit --run
-<claude|codex|omp>`. In both forms, each decided piece of evidence includes the
+<claude|codex|traex|omp>`. In both forms, each decided piece of evidence includes the
 clause meaning, oracle, and objective output; the auditor returns one
 `agree` / `disagree` verdict per evidence id, which Urtext imports only after
 complete, exact output validation.

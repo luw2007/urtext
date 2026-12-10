@@ -32,6 +32,7 @@ import { readUiRenderConfig, type UiRenderConfig } from './ui/contracts.js'
 import { renderBriefErrorPage, renderBriefPage } from './ui/render-brief.js'
 import { renderConsoleFamilyPage, type ConsoleRoute } from './ui/render-console.js'
 import { readPageSize, resolvePage } from './ui/pagination.js'
+import { readUiLang, type UiLang } from './ui/strings.js'
 
 export interface UiServerHandle {
   url: string
@@ -159,6 +160,7 @@ interface Ctx {
   agentDeps: AgentTransportDeps
   config: UiRenderConfig
   pageSize: number
+  lang: UiLang
 }
 
 const dispatchGet = async (
@@ -187,6 +189,7 @@ const dispatchGet = async (
         csrfToken: ctx.csrfToken,
         page: resolvePage(url.searchParams),
         pageSize: ctx.pageSize,
+        lang: ctx.lang,
         ...(audit !== null ? { auditResult: audit } : {}),
       })
     )
@@ -204,7 +207,7 @@ const dispatchGet = async (
     if ('error' in result.body) {
       html(
         result.status,
-        renderBriefErrorPage(result.body.error, result.body.requirementBindings)
+        renderBriefErrorPage(result.body.error, result.body.requirementBindings, ctx.lang)
       )
       return { status: result.status, stage: 'handler' }
     }
@@ -220,6 +223,7 @@ const dispatchGet = async (
         facts: result.body.facts,
         view: result.body.view,
         config: ctx.config,
+        lang: ctx.lang,
       })
     )
     return { status: 200, stage: 'handler' }
@@ -244,7 +248,11 @@ const dispatchPost = async (
     res.end('not found')
     return { status: 404, stage: 'not-found' }
   }
-  if (req.headers['x-csrf'] !== ctx.csrfToken) {
+  // `x-csrf-token` matches the name the page publishes (`<meta name="csrf-token">`)
+  // and the sandbox server's alias, so one header works everywhere; `x-csrf`
+  // stays accepted because the built-in page JS sends it.
+  const presented = req.headers['x-csrf-token'] ?? req.headers['x-csrf']
+  if (presented !== ctx.csrfToken) {
     json(403, { error: 'bad csrf token' })
     return { status: 403, stage: 'csrf' }
   }
@@ -276,7 +284,7 @@ const dispatchPost = async (
   }
   if (pathClass === 'explain') {
     scanWorkspace(ctx.db, ctx.root)
-    const result = await handleExplain(ctx.db, ctx.root, input, ctx.agentDeps)
+    const result = await handleExplain(ctx.db, ctx.root, input, ctx.agentDeps, ctx.lang)
     json(result.status, result.body)
     return { status: result.status, stage: 'handler' }
   }
@@ -294,7 +302,10 @@ export const startUiServerWithDeps = (db: Database, root: string, opts: Internal
   const csrfToken = randomBytes(16).toString('hex')
   const config = readUiRenderConfig(process.env)
   const pageSize = opts.pageSize ?? readPageSize(process.env)
-  const ctx: Ctx = { db, root, csrfToken, decider: opts.decider, agentDeps: opts.agentDeps ?? {}, config, pageSize }
+  // Read before the port binds: a bad URTEXT_UI_LANG must surface as
+  // [invalid_env] at startup, not as a 500 on the first page render.
+  const lang = readUiLang(process.env)
+  const ctx: Ctx = { db, root, csrfToken, decider: opts.decider, agentDeps: opts.agentDeps ?? {}, config, pageSize, lang }
 
   const server: Server = createServer((req, res) => {
     void (async () => {

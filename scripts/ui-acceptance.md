@@ -101,7 +101,7 @@ are asserted as three structurally distinct records.
 The server is started with `pageSize: 2` (the fixture ships 5 live clauses
 across one spec), so a further assertion drives real HTTP at `/agent`,
 `/specs`, `/specs?page=2`, and `/decisions`: all four return `200` with an
-`<html` body, `/specs` renders `第 1/3 页` at the default page and `第 2/3 页`
+`<html` body, `/specs` renders `page 1/3` at the default page and `page 2/3`
 at `?page=2` (proving the pagination wiring itself, not just route
 presence), and the final request ledger carries `pathClass` values `agent`,
 `specs`, and `decisions` in the same six-key redacted shape as every other

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import { parseClauseFile } from '../src/clause-parser.js'
 import { run } from '../src/cli.js'
@@ -69,7 +69,7 @@ describe('codebase fact distillation', () => {
 
     const manifest = discover(root)
 
-    expect(manifest.schema).toBe('urtext-distill-facts/v1')
+    expect(manifest.schema).toBe('urtext-distill-facts/v2')
     expect(manifest.workspaceHead).toMatch(/^[0-9a-f]{40}$/)
     expect(manifest.observed.sourceFiles).toEqual([
       'cmd/server/main.go',
@@ -83,6 +83,79 @@ describe('codebase fact distillation', () => {
 
     const saved = JSON.parse(readFileSync(join(root, '.urtext/distill/facts.json'), 'utf8')) as unknown
     expect(saved).toEqual(manifest)
+  })
+
+  test('classifies JavaScript, Python and Rust the same way it classifies TypeScript and Go', () => {
+    const root = makeWorkspace()
+    mkdirSync(join(root, 'py/tests'), { recursive: true })
+    mkdirSync(join(root, 'rs/src'), { recursive: true })
+    mkdirSync(join(root, 'rs/tests'), { recursive: true })
+    writeFileSync(join(root, 'src/legacy.mjs'), 'export const legacy = () => undefined\n')
+    writeFileSync(join(root, 'tests/legacy.test.mjs'), 'export const testLegacy = () => undefined\n')
+    writeFileSync(join(root, 'src/widget.jsx'), 'export const Widget = () => null\n')
+    writeFileSync(join(root, 'src/widget.spec.jsx'), 'export const testWidget = () => null\n')
+    writeFileSync(join(root, 'py/charge.py'), 'def charge():\n    return None\n')
+    writeFileSync(join(root, 'py/tests/test_charge.py'), 'def test_charge():\n    pass\n')
+    writeFileSync(join(root, 'py/__main__.py'), 'charge()\n')
+    writeFileSync(join(root, 'rs/src/main.rs'), 'fn main() {}\n')
+    writeFileSync(join(root, 'rs/tests/charge.rs'), '#[test]\nfn charge() {}\n')
+
+    const facts = discover(root)
+
+    expect(facts.observed.sourceFiles).toEqual([
+      'cmd/server/main.go',
+      'internal/payments/charge.go',
+      'py/__main__.py',
+      'py/charge.py',
+      'rs/src/main.rs',
+      'src/charge.ts',
+      'src/cli.ts',
+      'src/legacy.mjs',
+      'src/widget.jsx',
+    ])
+    expect(facts.observed.testFiles).toEqual([
+      'cmd/server/main_test.go',
+      'internal/payments/charge_test.go',
+      'py/tests/test_charge.py',
+      'rs/tests/charge.rs',
+      'src/widget.spec.jsx',
+      'tests/charge.test.ts',
+      'tests/legacy.test.mjs',
+    ])
+    expect(facts.observed.entrypoints).toEqual(['cmd/server/main.go', 'py/__main__.py', 'rs/src/main.rs', 'src/cli.ts'])
+    expect(facts.observed.unsupportedFiles).toEqual([])
+  })
+
+  // A language distill cannot read produces the same empty observed set as a
+  // workspace it has fully covered. The two must not be reported alike.
+  test('names code it cannot classify instead of reporting an empty observed set', () => {
+    const root = mkdtempSync(join(tmpdir(), 'urtext-distill-ruby-'))
+    tempDirs.push(root)
+    mkdirSync(join(root, 'app'), { recursive: true })
+    writeFileSync(join(root, 'app/charge.rb'), 'def charge; end\n')
+    writeFileSync(join(root, 'app/refund.rb'), 'def refund; end\n')
+    writeFileSync(join(root, 'app/Widget.java'), 'class Widget {}\n')
+    writeFileSync(join(root, 'README.md'), '# app\n')
+
+    const facts = discover(root)
+
+    expect(facts.observed.sourceFiles).toEqual([])
+    expect(facts.observed.unsupportedFiles).toEqual(['app/Widget.java', 'app/charge.rb', 'app/refund.rb'])
+
+    const errors: string[] = []
+    vi.spyOn(console, 'error').mockImplementation((value) => errors.push(String(value)))
+    vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const previous = process.cwd()
+    try {
+      process.chdir(root)
+      expect(run(['distill', 'coverage'])).toBe(0)
+    } finally {
+      process.chdir(previous)
+      vi.restoreAllMocks()
+    }
+    expect(errors[0]).toBe(
+      'note: 3 file(s) in a language distill cannot classify (.rb ×2, .java ×1) — they are absent from the observed facts below, so an empty result is not evidence of coverage.'
+    )
   })
 
   test('reports missing declared evidence and observed files without a declaration', () => {

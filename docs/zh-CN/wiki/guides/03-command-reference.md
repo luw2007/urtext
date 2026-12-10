@@ -169,6 +169,11 @@ console-family 拆为四页：`/` 是人工队列和工作区摘要，`/agent` �
 `URTEXT_UI_PAGE_SIZE` 配置正整数服务器页大小（默认 20）；它是服务器/UI 内部
 配置，不属于包的公共 `UiRenderConfig` API。
 
+`URTEXT_UI_LANG` 选择界面语言：`en`（默认）或 `zh`。它在端口绑定前读取一次，
+不支持的取值直接以 `[invalid_env]` 退出，不会静默回落到英文。状态词
+（`pass`/`fail`/`pending`/`stale`/`high`/`low`）、命令语法和 AI 解释的三个标题
+都跟随同一开关；CLI 自身的输出不受影响。
+
 四页都显示 workspace 级 unmapped 状态。紧凑提示指回 `/`；精确的 `urtext map`
 与 `urtext ack` 修复命令只在对应的分页人工队列行出现一次。检测失败始终是可见
 错误，不会伪装成空的 all-clear。所有 clause 项都链接 `/brief`；All Specs 页也

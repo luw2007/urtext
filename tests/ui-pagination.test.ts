@@ -8,6 +8,10 @@ import {
   readPageSize,
   resolvePage,
 } from '../src/ui/pagination.js'
+import { uiStrings } from '../src/ui/strings.js'
+
+const en = uiStrings('en')
+const zh = uiStrings('zh')
 
 describe('resolvePage', () => {
   test.each([undefined, '', '0', '-1', '01', '1.5', '+1', 'abc', '1e3'])(
@@ -66,29 +70,37 @@ describe('pageHref and paginationNav', () => {
   })
 
   test('omits pagination for a single page', () => {
-    expect(paginationNav('/specs', pageWindow(1, 1, 20))).toBe('')
-    expect(paginationNav('/specs', pageWindow(0, 1, 20))).toBe('')
+    expect(paginationNav('/specs', pageWindow(1, 1, 20), en)).toBe('')
+    expect(paginationNav('/specs', pageWindow(0, 1, 20), en)).toBe('')
   })
 
   test('renders disabled endpoints and live middle links with canonical hrefs', () => {
-    const first = paginationNav('/specs', pageWindow(44, 1, 20))
-    expect(first).toContain('<nav aria-label="分页">')
-    expect(first).toContain('data-tone="muted" aria-disabled="true">← 上一页</span>')
+    const first = paginationNav('/specs', pageWindow(44, 1, 20), en)
+    expect(first).toContain('<nav data-nav="pagination" aria-label="Pagination">')
+    expect(first).toContain('data-tone="muted" aria-disabled="true">← Previous</span>')
     expect(first).not.toContain('rel="prev"')
     expect(first).toContain('rel="next" href="/specs?page=2"')
-    expect(first).toContain('第 1 / 共 3 页（共 44 条）')
+    expect(first).toContain('Page 1 of 3 (44 items)')
 
-    const middle = paginationNav('/specs', pageWindow(44, 2, 20))
+    const middle = paginationNav('/specs', pageWindow(44, 2, 20), en)
     expect(middle).toContain('rel="prev" href="/specs"')
     expect(middle).toContain('rel="next" href="/specs?page=3"')
-    expect(middle).toContain('第 2 / 共 3 页（共 44 条）')
+    expect(middle).toContain('Page 2 of 3 (44 items)')
     expect(middle).not.toContain('aria-disabled')
-    expect(middle).toBe('<nav aria-label="分页"><a rel="prev" href="/specs">← 上一页</a> <span>第 2 / 共 3 页（共 44 条）</span> <a rel="next" href="/specs?page=3">下一页 →</a></nav>')
+    expect(middle).toBe('<nav data-nav="pagination" aria-label="Pagination"><a rel="prev" href="/specs">← Previous</a> <span>Page 2 of 3 (44 items)</span> <a rel="next" href="/specs?page=3">Next →</a></nav>')
 
-    const last = paginationNav('/specs', pageWindow(44, 3, 20))
+    const last = paginationNav('/specs', pageWindow(44, 3, 20), en)
     expect(last).toContain('rel="prev" href="/specs?page=2"')
     expect(last).not.toContain('rel="next"')
-    expect(last).toContain('data-tone="muted" aria-disabled="true">下一页 →</span>')
+    expect(last).toContain('data-tone="muted" aria-disabled="true">Next →</span>')
+  })
+
+  test('translates the labels but keeps the stylesheet hook language-independent', () => {
+    const nav = paginationNav('/specs', pageWindow(44, 2, 20), zh)
+    expect(nav).toContain('<nav data-nav="pagination" aria-label="分页">')
+    expect(nav).toContain('rel="prev" href="/specs">← 上一页</a>')
+    expect(nav).toContain('第 2 / 共 3 页（共 44 条）')
+    expect(nav).toContain('rel="next" href="/specs?page=3">下一页 →</a>')
   })
 })
 

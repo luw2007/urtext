@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import DatabaseConstructor, { type Database } from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
-import { impact, linkWorkspace, propagateStale, uncoveredRequirements } from '../src/linker.js'
+import { impact, isLiveClause, linkWorkspace, propagateStale, uncoveredRequirements } from '../src/linker.js'
 import { run } from '../src/cli.js'
 import { indexClauseFile, indexTaskFile, openRegistry } from '../src/registry.js'
 import { scanWorkspace } from '../src/scanner.js'
@@ -536,5 +536,14 @@ describe('impact', () => {
     const report = impact(db, { specPath: 'specs/checkout/spec.md', clauseId: 'C001' })
     expect(report.affectedClauses).toEqual([])
     expect(report.affectedTasks).toEqual([])
+  })
+
+  // `impact` cannot tell these two apart on its own — both are "nothing depends
+  // on it" — so callers taking a key from a human must ask this separately.
+  test('isLiveClause separates an undepended-on clause from one nobody declares', () => {
+    seedChain()
+    expect(isLiveClause(db, { specPath: 'specs/checkout/spec.md', clauseId: 'C001' })).toBe(true)
+    expect(isLiveClause(db, { specPath: 'specs/checkout/spec.md', clauseId: 'C999' })).toBe(false)
+    expect(isLiveClause(db, { specPath: 'specs/nope/spec.md', clauseId: 'C001' })).toBe(false)
   })
 })

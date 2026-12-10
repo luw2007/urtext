@@ -32,6 +32,12 @@ export interface ClauseDecision {
   title: string
   risk: 'low' | 'high'
   evidenceVerdict: 'pass' | 'fail' | 'pending' | 'missing'
+  /**
+   * Set when the clause has no evidence at its current revision but does at an
+   * earlier one — the spec file changed, so the evidence was detached rather
+   * than never recorded. `[oldRevision, currentRevision]`.
+   */
+  supersededFrom?: [number, number]
   auditVerdict: 'agree' | 'disagree' | 'unaudited'
   stale: boolean
   /** Origin key for a stale stamp; null for fresh or legacy unattributed rows. */
@@ -71,13 +77,14 @@ interface LiveClauseRow {
   title: string
   risk: 'low' | 'high'
   oracle_kind: string | null
+  revision: number
 }
 
 /** Every clause of the latest live (non-tombstoned) revision per spec file. */
 const liveClauses = (db: Database): LiveClauseRow[] =>
   db
     .prepare(
-      `SELECT c.spec_path, c.clause_id, c.title, c.risk, c.oracle_kind
+      `SELECT c.spec_path, c.clause_id, c.title, c.risk, c.oracle_kind, c.revision
        FROM clauses c
        JOIN (
          SELECT spec_path, MAX(revision) AS revision
@@ -130,6 +137,23 @@ const evidenceByClause = (db: Database): Map<string, EvidenceState> => {
 }
 
 /**
+ * Highest revision at which each clause has ANY evidence. Evidence is bound to
+ * the spec file's revision, so editing one clause bumps the file and detaches
+ * every sibling's evidence. That is not the same as never having verified, and
+ * `missing_evidence` alone does not explain it.
+ */
+const lastEvidenceRevision = (db: Database): Map<string, number> => {
+  ensureEvidenceLedger(db)
+  const rows = db
+    .prepare(
+      `SELECT spec_path, clause_id, MAX(revision) AS revision FROM evidence
+       GROUP BY spec_path, clause_id`
+    )
+    .all() as { spec_path: string; clause_id: string; revision: number }[]
+  return new Map(rows.map((row) => [`${row.spec_path}#${row.clause_id}`, row.revision]))
+}
+
+/**
  * Adjudicate every live clause and roll up an overall merge verdict.
  * `unmappedCount` comes from the caller's real-diff scan (0 when unchecked).
  * `headSha`, when given, activates the unsafe lane: a high-risk clause with
@@ -153,6 +177,7 @@ export const adjudicate = (
   const reviews = headSha ? reviewsAtHead(db, headSha) : new Map<string, 'approve' | 'reject'>()
   const humanDecisions = headSha ? decisionsAtHead(db, headSha) : new Map<string, DecisionVerdict>()
 
+  const lastEvidence = lastEvidenceRevision(db)
   const decisions: ClauseDecision[] = []
   for (const clause of liveClauses(db)) {
     const key = `${clause.spec_path}#${clause.clause_id}`
@@ -185,7 +210,16 @@ export const adjudicate = (
       decisionVerdict = decided ?? 'none'
     }
 
-    if (evidenceVerdict === 'missing') reasons.push('no evidence — run `urtext verify`')
+    const priorRevision = lastEvidence.get(key)
+    const superseded: [number, number] | null =
+      evidenceVerdict === 'missing' && priorRevision !== undefined && priorRevision < clause.revision
+        ? [priorRevision, clause.revision]
+        : null
+    if (superseded !== null) {
+      reasons.push(
+        `evidence superseded — ${clause.spec_path} moved rev ${superseded[0]}→${superseded[1]}; re-run \`urtext verify\``
+      )
+    } else if (evidenceVerdict === 'missing') reasons.push('no evidence — run `urtext verify`')
     else if (evidenceVerdict === 'fail') reasons.push('evidence failing')
     else if (evidenceVerdict === 'pending') {
       // pending ⟺ manual oracle (only manual yields pending).
@@ -207,6 +241,7 @@ export const adjudicate = (
       title: clause.title,
       risk: clause.risk,
       evidenceVerdict,
+      ...(superseded !== null ? { supersededFrom: superseded } : {}),
       auditVerdict,
       stale,
       invalidationSource,

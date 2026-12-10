@@ -152,6 +152,26 @@ describe('recordMapping', () => {
 })
 
 describe('detectUnmapped', () => {
+  // Git answers both of these with output about itself — a ~120-line
+  // `--no-index` usage dump, or "ambiguous argument 'HEAD'" — and neither tells
+  // the operator which of the two situations they are in or what to do next.
+  test('names a missing repository instead of relaying git diff usage', () => {
+    const root = mkdtempSync(join(tmpdir(), 'urtext-nogit-'))
+    tempDirs.push(root)
+    const result = detectUnmapped(db, root)
+    expect('error' in result && result.error).toContain('not a git repository')
+    expect('error' in result && result.error).not.toContain('--no-index')
+  })
+
+  test('names an empty repository instead of relaying git ambiguous-argument', () => {
+    const root = mkdtempSync(join(tmpdir(), 'urtext-nohead-'))
+    tempDirs.push(root)
+    git(root, 'init', '-q')
+    const result = detectUnmapped(db, root)
+    expect('error' in result && result.error).toContain('no commits yet')
+    expect('error' in result && result.error).not.toContain('ambiguous argument')
+  })
+
   test('a code change with no mapping, ack, or spec write-back is unmapped', () => {
     const root = setupRepo()
     writeFileSync(join(root, 'src/impl.ts'), ['const a = 1', 'const b = 20', 'const c = 3', ''].join('\n'))

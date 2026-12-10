@@ -2,9 +2,12 @@
  * S2 console client script (urtext-20260724-ui-redesign §3.1/§5.1). Delegated
  * listeners only — no inline handlers, no `prompt()`/`alert()`. Decisions and
  * audit runs post with the session CSRF token and write results inline via
- * `aria-live` outputs.
+ * `aria-live` outputs. Every message is embedded with `jsLiteral` so a
+ * translated copy cannot break the script.
  */
-export const CONSOLE_SCRIPT = `<script>
+import { jsLiteral, type UiStrings } from './strings.js'
+
+export const consoleScript = (t: UiStrings): string => `<script>
 const csrfMeta = document.querySelector('meta[name="csrf-token"]')
 const csrf = csrfMeta instanceof HTMLMetaElement ? csrfMeta.content : ''
 document.addEventListener('submit', async (e) => {
@@ -17,7 +20,7 @@ document.addEventListener('submit', async (e) => {
   const noteField = form.querySelector('textarea[name=note]')
   const note = noteField instanceof HTMLTextAreaElement ? noteField.value.trim() : ''
   if (verdict === 'pass' && !note) {
-    if (output instanceof HTMLOutputElement) output.textContent = 'a one-sentence reason is required to pass'
+    if (output instanceof HTMLOutputElement) output.textContent = ${jsLiteral(t.passNeedsReason)}
     return
   }
   if (verdict !== 'pass' && verdict !== 'fail') return
@@ -39,7 +42,7 @@ document.addEventListener('submit', async (e) => {
     if (j.error) { if (output instanceof HTMLOutputElement) output.textContent = j.error; return }
     location.reload()
   } catch {
-    if (output instanceof HTMLOutputElement) output.textContent = 'request failed; the clause was not decided'
+    if (output instanceof HTMLOutputElement) output.textContent = ${jsLiteral(t.decideFailed)}
   }
 })
 const auditRunner = document.getElementById('audit-runner')
@@ -51,7 +54,7 @@ auditRunner?.addEventListener('submit', async (e) => {
   const progress = document.getElementById('audit-progress')
   if (!(button instanceof HTMLButtonElement) || !(progress instanceof HTMLOutputElement)) return
   button.disabled = true
-  progress.textContent = 'Running audit; large batches on slow models can take many minutes…'
+  progress.textContent = ${jsLiteral(t.auditRunning)}
   const fields = new FormData(form)
   try {
     const r = await fetch('/api/audit-run', {
@@ -61,10 +64,10 @@ auditRunner?.addEventListener('submit', async (e) => {
     })
     const j = await r.json()
     if (j.error) { progress.textContent = j.error; button.disabled = false; return }
-    progress.textContent = j.message + ' Refreshing queue…'
+    progress.textContent = j.message + ${jsLiteral(t.auditRefreshing)}
     location.href = '/agent?audit=' + encodeURIComponent(j.message)
   } catch {
-    progress.textContent = 'Audit request failed; no verdicts were imported.'
+    progress.textContent = ${jsLiteral(t.auditFailed)}
     button.disabled = false
   }
 })
@@ -83,7 +86,7 @@ const explainPicker = () => ({
 const runExplain = async (button, output, payload) => {
   if (!(button instanceof HTMLButtonElement) || !(output instanceof HTMLOutputElement)) return
   button.disabled = true
-  output.textContent = '正在生成基于当前事实投影的说明…'
+  output.textContent = ${jsLiteral(t.explainRunning)}
   const picker = explainPicker()
   try {
     const response = await fetch('/api/explain', {
@@ -94,7 +97,7 @@ const runExplain = async (button, output, payload) => {
     const result = await response.json()
     output.textContent = result.error ? result.error : result.text
   } catch {
-    output.textContent = '生成失败；没有写入任何裁决。'
+    output.textContent = ${jsLiteral(t.explainFailedConsole)}
   } finally {
     button.disabled = false
   }

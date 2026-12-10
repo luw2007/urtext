@@ -63,7 +63,7 @@ describe('complete spec impact interactions', () => {
     expect(first).toContain('id="all-specs"')
     expect(first).toContain('data-clause="specs/x/spec.md#C001"')
     expect(first).toContain('/brief?spec=specs%2Fx%2Fspec.md&amp;clause=C001')
-    expect(first).toContain('刷新状态')
+    expect(first).toContain('Refresh')
     const rows = [first, renderPage(2)].flatMap((html) => [...html.matchAll(/data-clause="([^"]+)"/g)].map((match) => match[1]!))
     expect(rows).toEqual(snapshot.clauses.map((clause) => `${clause.specPath}#${clause.clauseId}`))
     expect(new Set(rows).size).toBe(rows.length)
@@ -85,8 +85,8 @@ describe('complete spec impact interactions', () => {
     })
     expect(result.body.view.dependents).toContainEqual(expect.objectContaining({ clauseId: 'C002', stale: true }))
     expect(html).toContain('data-state="dependent-stale"')
-    expect(html).toContain('查看全部 Specs')
-    expect(html).toContain('刷新状态')
+    expect(html).toContain('All Specs')
+    expect(html).toContain('Refresh')
   })
 
   test('detail renders risk, current evidence staleness, potential impact, and no mapping from registry facts', () => {
@@ -129,8 +129,8 @@ describe('complete spec impact interactions', () => {
     expect(html).toContain('data-state="risk-high"')
     expect(html).toContain('data-state="no-evidence"')
     expect(html).toContain('data-state="stale"')
-    expect(html).toContain('1 个关联任务')
-    expect(html).toContain('尚无映射代码')
+    expect(html).toContain('1 related task(s)')
+    expect(html).toContain('No mapped code yet')
     expect(html).toContain('urtext map &lt;spec&gt;#&lt;clause&gt;')
   })
 

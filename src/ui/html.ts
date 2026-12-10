@@ -2,6 +2,7 @@
  * Escaped HTML helpers shared by console/brief renderers (urtext-20260724-ui-
  * redesign §6.2). Pure string builders — no DOM, no client script.
  */
+import type { UiStrings } from './strings.js'
 import { THEME_CSS } from './theme.js'
 
 export const esc = (s: unknown): string =>
@@ -12,8 +13,8 @@ export const briefHref = (specPath: string, clauseId: string): string =>
   `/brief?spec=${encodeURIComponent(specPath)}&clause=${encodeURIComponent(clauseId)}`
 
 /** Static P5 copy beside every approve/decide control. */
-export const approvalSemantics = (head: string | null): string =>
-  `本次批准绑定 HEAD ${head?.slice(0, 7) ?? 'n/a'}；代码再动自动失效，需重审。`
+export const approvalSemantics = (head: string | null, t: UiStrings): string =>
+  t.approvalSemantics(head?.slice(0, 7) ?? 'n/a')
 
 export interface ShellInput {
   title: string
@@ -22,15 +23,18 @@ export interface ShellInput {
   nav: string
   main: string
   script?: string
+  strings: UiStrings
 }
 
 /** Assembles one page. Order is fixed and load-bearing (§3.1/§3.2/§5.1): the
  * skip link is the first focusable element in the body, then header, nav,
  * main, and an optional trailing script — never reordered per-page. */
 export const pageShell = (input: ShellInput): string =>
-  `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">${
+  `<!doctype html><html lang="${esc(input.strings.htmlLang)}"><head><meta charset="utf-8">${
     input.csrfToken !== undefined ? `<meta name="csrf-token" content="${esc(input.csrfToken)}">` : ''
-  }<title>${esc(input.title)}</title><style>${THEME_CSS}</style></head><body><a class="skip" href="#main">跳到主内容</a>${
+  }<title>${esc(input.title)}</title><style>${THEME_CSS}</style></head><body><a class="skip" href="#main">${esc(
+    input.strings.skipToMain
+  )}</a>${
     input.header
   }${input.nav}${input.main}${input.script ?? ''}</body></html>`
 

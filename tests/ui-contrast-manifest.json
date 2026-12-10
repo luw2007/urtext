@@ -1,7 +1,7 @@
 {
   "schema": "urtext.ui-contrast-consumers/3",
-  "sourceContractSha256": "c2c5311238d56430fc141e82144304c7061db129fdb7a54e54ced8fc04fe5521",
-  "renderContractSha256": "0779e5c0c7390742e6a7e7a91c48e36fc1ab3ed50945cc119d84bfd8dc0f00f4",
+  "sourceContractSha256": "8300ec44ee9cf8b5735bd642304b5858c8a3d6c10eba002c5570655f391ac8a0",
+  "renderContractSha256": "3ad0df4ce24ed9a0d94832e15bdbe7304f52a8557d03f4ece1bc5ad8ddc97308",
   "fixtureMatrix": [
     {
       "id": "console-quiet",

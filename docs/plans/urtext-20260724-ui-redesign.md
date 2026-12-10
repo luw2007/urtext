@@ -805,3 +805,59 @@ I1允许并要求修改`ui-server.ts`安全分派：
 | FILTER-YAGNI | MEDIUM | active diff thresholds可配置；future filter triggers只是DESIGN观察值 | 无filter dead runtime branch | **计划已闭合，实施待证** |
 
 **重新进入实施的充分条件**：本修订通过plan-review gate；用户对本repo的开发授权作为trusted checkout声明，MEC记录后取得lease并创建/验证B0。**完成条件**：当前§12.8全部实施证据、exact BF evidence与release receipt通过；任何缺失即未完成。
+
+## 13. 外部产品参考（非约束性，未进入实施门）
+
+> 记录用户提供的产品设计参考，供下一轮 plan-review 讨论时取用；本节不修改 §2/§3/§6 已冻结的
+> IA、状态词汇、语义属性/ID 契约，不构成实施授权。本轮 UI redesign 仍受 §7/§12 既有
+> plan-approval 与 trusted-checkout 门禁约束。
+
+参考对象：Archify（https://github.com/tt-a1i/archify），PRODUCT.md / DESIGN.md / SKILL.md /
+`archify/bin/archify.mjs`。用户判断：应借鉴其产品表达方式，不直接复制其图形产品形态。
+
+**六点借鉴，逐条对应到 Urtext 现有概念，不引入新术语**：
+
+1. **先给一个可立即理解的主叙事，再下钻**（Archify "One spatial narrative first"）——对应
+   Urtext 应是：先回答"这次变更是否可信、为什么"，再展开 clause / oracle / evidence /
+   decision / contract，而不是首先暴露完整治理模型。与现有 D3（阻塞优先）方向一致，是同一原则
+   在"变更叙事"而非"待办队列"框架下的重述。
+2. **可信度是产品能力，不只是底层规则**（Archify 的 search/route/reach/source link 只能来自
+   authored/verified facts，拒绝 UI 推断拓扑）——与 Urtext 现有 D1（事实保真）逐字一致：界面每个
+   结论必须可追溯到当前 revision 的 clause/oracle/evidence；不可验证即显式标 human/unverified，
+   不得用展示掩盖证据缺口。
+3. **"小型 typed IR → 确定性产物"管线**（Archify: Agent 生成 typed JSON IR，确定性
+   renderer/validator 产出自包含 HTML/SVG）——对应边界：Agent 负责提议/解释；CLI 负责验证、绑定
+   revision、计算 gate；UI 只渲染确定性状态。不应让模型直接决定可信状态或产出无法复验的结果。
+   这与现有 D5（零运行时承诺，服务端渲染）方向相容，值得在未来 IR/契约设计时显式对齐。
+4. **主界面与审查界面分离：Before / Delta / After**——Before=基线 specification 与证据状态，
+   Delta=新增/删除/修改/失配/未映射变更，After=候选 revision 的最终 gate 状态。这是比"把全部
+   clause 和 evidence 平铺成管理后台"更贴合"审查一次变更"这个核心任务的组织方式，值得作为下一轮
+   IA 讨论的候选框架，与现有 console/brief 两页结构如何映射尚未确定。
+5. **交付物可携带**（Archify：单文件、可分享、可检查）——Urtext 可考虑输出一个内容寻址、绑定
+   SHA/revision 的审查 artifact；它不是数据库的第二真源，而是可验证投影，打开后应显示来源
+   revision、验证时间、缺失证据与 gate 结论。与现有 D1 不产生第二事实源的原则一致，但目前
+   `review-ui.ts`/`ui-server.ts` 是长驻服务端渲染，尚无离线可携带产物的设计——这是一个新增能力，
+   不是对现有页面的重排。
+6. **克制的视觉原则**（truth before spectacle；一次只讲一个主要故事；动效只能表现已验证的关系；
+   避免 dashboard、同质卡片墙、装饰性渐变、无边界图标系统）——与现有 §2 视觉方向（"拒绝
+   dashboard 化"）和 D2/D4 已经同向，可作为该节的进一步措辞参考，不改变既定 token（§5.2）。
+
+**用户给出的最重要产品定位重述**：Urtext 不应首先被理解为"规范文件管理器"，而应被理解为"把一次
+代码变更压缩成可验证审查叙事的工具"。建议下一轮 UI IA 讨论按此主线组织：
+
+```text
+这次变更了什么？
+    ↓
+它触及了哪些产品承诺（clause）？
+    ↓
+每条承诺有什么证据（oracle/evidence）验证？
+    ↓
+还有什么没有解决？
+    ↓
+这个 revision 能否通过？
+```
+
+这条主线与现有 §3.2 Clause detail 页的信息顺序（证据状态→映射状态→diff→依赖）方向一致，但
+现有 §3.1 Console 页是"队列优先"（Your queue → Agent lane → All Specs），尚未采用"以一次变更为
+锚点"的叙事框架——这是本节与现有已冻结 IA 之间唯一需要下一轮 plan-review 明确调解的分歧点，不
+在本轮范围内裁决。

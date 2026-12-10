@@ -1,10 +1,13 @@
 /**
  * S3 client-side script for /brief (urtext-20260724-ui-redesign §6.2/§3.2).
- * No imports — a single delegated listener drives the inline review form and
- * the explain control. No prompt()/alert(): decisions and explanations are
- * read from/written to in-page controls.
+ * No imports beyond the string table — a single delegated listener drives the
+ * inline review form and the explain control. No prompt()/alert(): decisions
+ * and explanations are read from/written to in-page controls. Every message is
+ * embedded with JSON.stringify so a translated copy cannot break the script.
  */
-export const BRIEF_SCRIPT = `
+import { jsLiteral, type UiStrings } from './strings.js'
+
+export const briefScript = (t: UiStrings): string => `
 const csrfMeta = document.querySelector('meta[name="csrf-token"]')
 const csrf = csrfMeta ? csrfMeta.content : ''
 const form = document.getElementById('review-form')
@@ -16,7 +19,7 @@ if (form) {
     const decision = e.submitter && e.submitter.dataset.v
     if (decision !== 'approve' && decision !== 'reject') return
     const trimmed = note.value.trim()
-    if (decision === 'approve' && !trimmed) { msg.textContent = '批准必须填写一句理由'; return }
+    if (decision === 'approve' && !trimmed) { msg.textContent = ${jsLiteral(t.approveNeedsReason)}; return }
     try {
       const r = await fetch('/api/review', {
         method: 'POST',
@@ -26,7 +29,7 @@ if (form) {
       const j = await r.json()
       if (j.error) { msg.textContent = j.error; return }
       location.href = '/'
-    } catch { msg.textContent = '提交失败，请重试。' }
+    } catch { msg.textContent = ${jsLiteral(t.submitFailed)} }
   })
 }
 const explainBtn = document.getElementById('explain-btn')
@@ -46,7 +49,7 @@ if (explainBtn instanceof HTMLButtonElement && explainHost instanceof HTMLElemen
     const key = explainHost.dataset.explainKey
     if (key === undefined || key === '') return
     explainBtn.disabled = true
-    explainOut.textContent = '正在生成基于当前事实投影的说明…'
+    explainOut.textContent = ${jsLiteral(t.explainRunning)}
     try {
       const r = await fetch('/api/explain', {
         method: 'POST',
@@ -56,7 +59,7 @@ if (explainBtn instanceof HTMLButtonElement && explainHost instanceof HTMLElemen
       const j = await r.json()
       explainOut.textContent = j.error ? j.error : j.text
     } catch {
-      explainOut.textContent = '生成失败，请重试或换一个客户端。'
+      explainOut.textContent = ${jsLiteral(t.explainFailedBrief)}
     } finally {
       explainBtn.disabled = false
     }

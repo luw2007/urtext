@@ -5,9 +5,10 @@
 import type { UiClause, UiSnapshot } from '../review-ui.js'
 import type { StatusItem } from '../status.js'
 
-import { CONSOLE_SCRIPT } from './console-script.js'
+import { consoleScript } from './console-script.js'
 import { approvalSemantics, briefHref, esc, pageShell, riskBadge, statusChip } from './html.js'
 import { DEFAULT_PAGE_SIZE, pageHref, pageWindow, paginationNav, type PageWindow } from './pagination.js'
+import { DEFAULT_UI_LANG, uiStrings, type UiLang, type UiStrings } from './strings.js'
 
 export type ConsoleRoute = 'queue' | 'agent' | 'specs' | 'decisions'
 
@@ -18,6 +19,8 @@ export interface ConsolePageInput {
   page: number
   pageSize: number
   auditResult?: string
+  /** Omitted means `DEFAULT_UI_LANG`; the renderer never reads the environment. */
+  lang?: UiLang
 }
 
 const ROUTE_PATH: Record<ConsoleRoute, string> = {
@@ -27,53 +30,58 @@ const ROUTE_PATH: Record<ConsoleRoute, string> = {
   decisions: '/decisions',
 }
 
-const ROUTE_TITLE: Record<ConsoleRoute, string> = {
-  queue: 'Your queue',
-  agent: 'Agent lane',
-  specs: 'All Specs',
-  decisions: 'Decided manual clauses at HEAD',
-}
-
 const dirtyChip = (dirty: boolean): string => (dirty ? ` ${statusChip('warn', '⚠', 'worktree dirty')}` : '')
 
-const header = (snapshot: UiSnapshot): string =>
+const header = (snapshot: UiSnapshot, t: UiStrings): string =>
   `<header><h1 id="console-title">urtext console</h1> <code>${esc(snapshot.head?.slice(0, 7) ?? 'n/a')}</code>${dirtyChip(
     snapshot.dirty
-  )} <small>Ctrl-C to quit</small></header>`
+  )} <small>${esc(t.quitHint)}</small></header>`
 
-const appNav = (route: ConsoleRoute, page: number): string => {
+const appNav = (route: ConsoleRoute, page: number, t: UiStrings): string => {
   const link = (target: ConsoleRoute, label: string): string =>
-    `<a href="${ROUTE_PATH[target]}"${target === route ? ' aria-current="page"' : ''}>${label}</a>`
-  return `<nav aria-label="页面导航">${link('queue', 'Your queue')} · ${link('agent', 'Agent lane')} · ${link(
-    'specs',
-    'All Specs'
-  )} · ${link('decisions', 'Decided')} · <a class="nav-refresh" href="${esc(pageHref(ROUTE_PATH[route], page))}">刷新状态</a></nav>`
+    `<a href="${ROUTE_PATH[target]}"${target === route ? ' aria-current="page"' : ''}>${esc(label)}</a>`
+  return `<nav data-nav="page" aria-label="${esc(t.navLabel)}">${link('queue', t.routeTitle.queue)} · ${link(
+    'agent',
+    t.routeTitle.agent
+  )} · ${link('specs', t.routeTitle.specs)} · ${link('decisions', t.decidedNavLink)} · <a class="nav-refresh" href="${esc(
+    pageHref(ROUTE_PATH[route], page)
+  )}">${esc(t.refresh)}</a></nav>`
 }
 
-const summary = (snapshot: UiSnapshot): string => {
+const summary = (snapshot: UiSnapshot, t: UiStrings): string => {
   const wip = snapshot.status.wip.exceeded
-    ? `<p data-banner="wip">warning: human queue ${snapshot.status.counts.human} exceeds wip limit ${snapshot.status.wip.limit} — consider smaller changes</p>`
+    ? `<p data-banner="wip">${esc(t.wipWarning(snapshot.status.counts.human, snapshot.status.wip.limit))}</p>`
     : ''
-  return `<p>${snapshot.status.counts.human} for you, ${snapshot.status.counts.agent} for the agent, ${snapshot.status.counts.autoPass} auto-pass · ${snapshot.decided}/${snapshot.totalManual} manual decided</p>${wip}`
+  return `<p>${esc(
+    t.queueSummary(
+      snapshot.status.counts.human,
+      snapshot.status.counts.agent,
+      snapshot.status.counts.autoPass,
+      snapshot.decided,
+      snapshot.totalManual
+    )
+  )}</p>${wip}`
 }
 
-const uncoveredIntentSection = (snapshot: UiSnapshot): string => {
+const uncoveredIntentSection = (snapshot: UiSnapshot, t: UiStrings): string => {
   const requirements = snapshot.status.uncoveredRequirements
   const content =
     requirements.length === 0
-      ? `<p>${statusChip('muted', '○', '无未覆盖意图', 'uncovered-none')} — every live requirement has a unique clause binding</p>`
+      ? `<p>${statusChip('muted', '○', t.uncoveredNone, 'uncovered-none')} — ${esc(t.uncoveredNoneNote)}</p>`
       : `<ul>${requirements
           .map((requirement) => {
             const key = `${requirement.specPath}#${requirement.reqId}`
             return `<li data-uncovered="${esc(key)}">${statusChip(
               'warn',
               '⚠',
-              '未覆盖',
+              t.uncovered,
               'uncovered'
             )} <code>${esc(key)}</code> ${esc(requirement.title)}</li>`
           })
           .join('')}</ul>`
-  return `<section id="uncovered-intent" aria-labelledby="uncovered-intent-title"><h2 id="uncovered-intent-title">Uncovered intent (${requirements.length})</h2>${content}<p><small>意图缺锁不是阻断项：不进队列、不计入 wip、不改变退出码。</small></p></section>`
+  return `<section id="uncovered-intent" aria-labelledby="uncovered-intent-title"><h2 id="uncovered-intent-title">${esc(
+    t.uncoveredIntentTitle(requirements.length)
+  )}</h2>${content}<p><small>${esc(t.uncoveredIntentNote)}</small></p></section>`
 }
 
 const FEATURE_PATH = /^specs\/([^/]+)\//
@@ -154,70 +162,71 @@ const healthCell = (label: string, numerator: number, denominator: number): stri
   )}`
 }
 
-const featureHealthSection = (snapshot: UiSnapshot): string => {
+const featureHealthSection = (snapshot: UiSnapshot, t: UiStrings): string => {
   const rows = featureHealthRows(snapshot)
   const body =
     rows.length === 0
-      ? `<p data-state="feature-health-empty">${statusChip('muted', '○', '暂无活跃条款')}</p>`
+      ? `<p data-state="feature-health-empty">${statusChip('muted', '○', t.noActiveClauses)}</p>`
       : `<ul id="feature-health">${rows
           .map(
             (row) =>
-              `<li data-feature="${esc(row.feature)}"><a href="/specs">${esc(row.feature)}</a> <small>(${row.total} 条)</small> ${healthCell(
-                '证据',
-                row.evidencePass,
-                row.evidenceTotal
-              )} ${healthCell('元审计', row.auditAgree, row.auditTotal)} ${healthCell(
-                '高危已批准',
-                row.highRiskApproved,
-                row.highRiskTotal
-              )} 未覆盖意图 ${
+              `<li data-feature="${esc(row.feature)}"><a href="/specs">${esc(row.feature)}</a> <small>${esc(
+                t.clauseCount(row.total)
+              )}</small> ${healthCell(t.healthEvidence, row.evidencePass, row.evidenceTotal)} ${healthCell(
+                t.healthAudit,
+                row.auditAgree,
+                row.auditTotal
+              )} ${healthCell(t.healthHighRiskApproved, row.highRiskApproved, row.highRiskTotal)} ${esc(
+                t.healthUncovered
+              )} ${
                 row.uncovered === 0
                   ? statusChip('ok', '✓', '0', 'health-uncovered-none')
                   : statusChip('warn', '⚠', String(row.uncovered), 'health-uncovered')
               }</li>`
           )
           .join('')}</ul>`
-  return `<section id="feature-health-section" aria-labelledby="feature-health-title"><h2 id="feature-health-title">Feature health (${rows.length})</h2>${body}<p><small>只读投影：不进入队列、WIP 或退出码。</small></p></section>`
+  return `<section id="feature-health-section" aria-labelledby="feature-health-title"><h2 id="feature-health-title">${esc(
+    t.featureHealthTitle(rows.length)
+  )}</h2>${body}<p><small>${esc(t.featureHealthNote)}</small></p></section>`
 }
 
-const explainControls = (): string =>
+const explainControls = (t: UiStrings): string =>
   `<section id="queue-explain" aria-labelledby="queue-explain-title">
-<h2 id="queue-explain-title">AI 解释</h2>
-<label for="queue-explain-auditor">客户端</label>
+<h2 id="queue-explain-title">${esc(t.explainTitle)}</h2>
+<label for="queue-explain-auditor">${esc(t.explainClientLabel)}</label>
 <select id="queue-explain-auditor"><option value="omp" selected>OMP</option><option value="claude">Claude Code</option><option value="codex">Codex</option><option value="traex">Traex</option></select>
-<label for="queue-explain-model">模型</label>
+<label for="queue-explain-model">${esc(t.explainModelLabel)}</label>
 <input id="queue-explain-model" value="deepseek/deepseek-v4-flash">
-<button type="button" id="queue-explain-btn" aria-controls="queue-explain-out">AI 总结当前队列</button>
+<button type="button" id="queue-explain-btn" aria-controls="queue-explain-out">${esc(t.explainQueueButton)}</button>
 <output id="queue-explain-out" aria-live="polite"></output>
-<p><small>只读：解释不写任何账本；每条待办右侧也有单项解释入口。</small></p>
+<p><small>${esc(t.explainQueueNote)}</small></p>
 </section>`
 
-const workspaceAlert = (snapshot: UiSnapshot, route: ConsoleRoute): string => {
+const workspaceAlert = (snapshot: UiSnapshot, route: ConsoleRoute, t: UiStrings): string => {
   if (snapshot.unmappedError !== null) {
-    const action = route === 'queue' ? '' : ' — <a href="/">在 Your queue 查看</a>'
-    return `<p role="alert" data-banner="unmapped-error">⚠ unmapped 检测失败：${esc(
-      snapshot.unmappedError
-    )} — 本页不能证明不存在未归属变更${action}</p>`
+    const action = route === 'queue' ? '' : ` — <a href="/">${esc(t.unmappedViewLink)}</a>`
+    return `<p role="alert" data-banner="unmapped-error">${esc(t.unmappedFailed(snapshot.unmappedError))}${action}</p>`
   }
   if (snapshot.unmapped.length > 0) {
-    const action = route === 'queue' ? '— 详见下方 Your queue 行' : '— <a href="/">在 Your queue 处理</a>'
-    return `<p role="alert" data-banner="unmapped">⚠ ${snapshot.unmapped.length} 个未归属变更（工作区级，git diff HEAD，未跟踪文件不在检测范围）${action}</p>`
+    const action =
+      route === 'queue' ? ` — ${esc(t.unmappedSeeRows)}` : ` — <a href="/">${esc(t.unmappedHandleLink)}</a>`
+    return `<p role="alert" data-banner="unmapped">${esc(t.unmappedCount(snapshot.unmapped.length))}${action}</p>`
   }
   return ''
 }
 
-const caption = (route: ConsoleRoute, w: PageWindow): string =>
-  `${ROUTE_TITLE[route]} (共 ${w.total} 条 · 第 ${w.page}/${w.pageCount} 页)`
+const caption = (route: ConsoleRoute, w: PageWindow, t: UiStrings): string =>
+  t.tableCaption(t.routeTitle[route], w.total, w.page, w.pageCount)
 
-const causalLine = (item: StatusItem): string => {
+const causalLine = (item: StatusItem, t: UiStrings): string => {
   if (!item.reasons.includes('stale')) return ''
   const culprit =
     item.invalidationSource === undefined
-      ? '上游变更'
-      : `<code>${esc(item.invalidationSource)}</code> 文本变更`
-  return `<p data-causal="${esc(item.key)}">${statusChip('warn', '⚠', '因果链', 'causal')} ${culprit} → <code>${esc(
-    item.key
-  )}</code> 证据作废 → 重跑 <code>urtext verify</code> 前不放行</p>`
+      ? esc(t.causalUpstream)
+      : t.causalTextChange(`<code>${esc(item.invalidationSource)}</code>`)
+  return `<p data-causal="${esc(item.key)}">${statusChip('warn', '⚠', t.causalChain, 'causal')} ${culprit} ${t.causalEffect(
+    `<code>${esc(item.key)}</code>`
+  )}</p>`
 }
 
 interface QueueRowOptions {
@@ -226,83 +235,87 @@ interface QueueRowOptions {
   head: string | null
 }
 
-const itemExplainControl = (item: StatusItem, index: number): string =>
+const itemExplainControl = (item: StatusItem, index: number, t: UiStrings): string =>
   ` <button type="button" id="explain-item-btn-${index}" aria-controls="explain-item-out-${index}" data-explain-key="${esc(
     item.key
-  )}">AI 解释</button> <output id="explain-item-out-${index}" aria-live="polite"></output>`
+  )}">${esc(t.explainItemButton)}</button> <output id="explain-item-out-${index}" aria-live="polite"></output>`
 
-const queueRow = (item: StatusItem, options: QueueRowOptions, index: number): string => {
+const queueRow = (item: StatusItem, options: QueueRowOptions, index: number, t: UiStrings): string => {
   const risk = item.risk === 'high' ? ` ${riskBadge('high')}` : ''
   const secondary = item.reasons.length > 1 ? ` <small>(+${esc(item.reasons.slice(1).join(', '))})</small>` : ''
   const title = item.title ? ` ${esc(item.title)}` : ''
   let action: string
   if (item.kind === 'unmapped') {
-    const range = esc(item.key)
-    action = `<small>映射：<code>urtext map &lt;spec&gt;#&lt;clause&gt; ${range}</code><br>确认例外：<code>urtext ack ${range} &lt;reason&gt;</code><br>或先修改对应 spec，再刷新状态。</small>${
-      options.explainForItem ? itemExplainControl(item, index) : ''
+    action = `<small>${t.unmappedActions(esc(item.key))}</small>${
+      options.explainForItem ? itemExplainControl(item, index, t) : ''
     }`
   } else {
     const key = `${item.specPath}#${item.clauseId}`
-    const brief = `<a href="${esc(briefHref(item.specPath!, item.clauseId!))}">brief</a>`
+    const brief = `<a href="${esc(briefHref(item.specPath!, item.clauseId!))}">${esc(t.briefLink)}</a>`
     if (options.decideForm && item.reasons.includes('manual_undecided')) {
-      action = `${brief} <details><summary>Decide</summary><form class="decide-form" data-key="${esc(
+      action = `${brief} <details><summary>${esc(t.decideSummary)}</summary><form class="decide-form" data-key="${esc(
         key
-      )}" id="decision-form-${index}"><label for="decision-note-${index}">Reason</label><textarea id="decision-note-${index}" name="note"></textarea><p data-state="approval-semantics"><small>${esc(
-        approvalSemantics(options.head)
+      )}" id="decision-form-${index}"><label for="decision-note-${index}">${esc(
+        t.decideReasonLabel
+      )}</label><textarea id="decision-note-${index}" name="note"></textarea><p data-state="approval-semantics"><small>${esc(
+        approvalSemantics(options.head, t)
       )}</small></p><button type="submit" data-v="pass">✓ pass</button><button type="submit" data-v="fail">✗ fail</button></form><output class="decision-msg" aria-live="polite" for="decision-form-${index}"></output></details>`
     } else if (options.decideForm) {
       action = `${brief} <small>${esc(item.next)}</small>`
     } else {
       action = brief
     }
-    if (options.explainForItem) action += itemExplainControl(item, index)
+    if (options.explainForItem) action += itemExplainControl(item, index, t)
   }
   return `<tr data-row="${esc(item.key)}"><td>${esc(item.key)}${title}${risk}</td><td>${esc(
     item.primary
-  )}${secondary}${causalLine(item)}</td><td>${action}</td></tr>`
+  )}${secondary}${causalLine(item, t)}</td><td>${action}</td></tr>`
 }
 
-const queueTable = (id: string, tableCaption: string, rows: string, emptyText: string): string =>
-  `<table><caption>${esc(tableCaption)}</caption><thead><tr><th scope="col">条款</th><th scope="col">阻塞原因</th><th scope="col">动作</th></tr></thead><tbody id="${esc(
+const queueTable = (id: string, tableCaption: string, rows: string, emptyText: string, t: UiStrings): string =>
+  `<table><caption>${esc(tableCaption)}</caption><thead><tr><th scope="col">${esc(t.colClause)}</th><th scope="col">${esc(
+    t.colBlocker
+  )}</th><th scope="col">${esc(t.colAction)}</th></tr></thead><tbody id="${esc(
     id
   )}">${rows || `<tr><td colspan="3">${esc(emptyText)}</td></tr>`}</tbody></table>`
 
-const queueSection = (items: readonly StatusItem[], w: PageWindow, head: string | null): string => {
+const queueSection = (items: readonly StatusItem[], w: PageWindow, head: string | null, t: UiStrings): string => {
   const rows = items
-    .map((item, index) => queueRow(item, { decideForm: true, explainForItem: true, head }, index))
+    .map((item, index) => queueRow(item, { decideForm: true, explainForItem: true, head }, index, t))
     .join('')
-  return `<section aria-labelledby="your-queue-title"><h2 id="your-queue-title">Your queue (${w.total})</h2>${queueTable(
-    'your-queue-rows',
-    caption('queue', w),
-    rows,
-    'nothing — prerequisites pending or all clear'
-  )}</section>`
+  return `<section aria-labelledby="your-queue-title"><h2 id="your-queue-title">${esc(t.routeTitle.queue)} (${
+    w.total
+  })</h2>${queueTable('your-queue-rows', caption('queue', w, t), rows, t.queueEmpty, t)}</section>`
 }
 
-const auditControls = (items: readonly StatusItem[]): string => {
+const auditControls = (items: readonly StatusItem[], t: UiStrings): string => {
   const auditable = items.filter((item) => item.reasons.includes('unaudited') || item.reasons.includes('audit_disagreement')).length
   const disabled = auditable === 0 ? ' disabled' : ''
-  const empty = auditable === 0 ? '<p>当前没有待审计的证据</p>' : ''
-  return `<form id="audit-runner"><label>Audit ${auditable} evidence item(s) with
+  const empty = auditable === 0 ? `<p>${esc(t.auditNoPending)}</p>` : ''
+  return `<form id="audit-runner"><label>${esc(t.auditRunPrompt(auditable))}
     <select name="auditor"><option value="claude">Claude Code</option><option value="codex">Codex</option><option value="traex">Traex</option><option value="omp">OMP</option></select></label>
-    <input name="model" placeholder="model（可选）"><input name="profile" placeholder="profile（Codex/Traex/OMP）">
-    <button type="submit"${disabled}>Run audit</button> <output id="audit-progress" aria-live="polite"></output> ${empty}<small>D3 preset separation remains your responsibility.</small></form>`
+    <input name="model" placeholder="${esc(t.auditModelPlaceholder)}"><input name="profile" placeholder="${esc(
+      t.auditProfilePlaceholder
+    )}">
+    <button type="submit"${disabled}>${esc(t.auditRunButton)}</button> <output id="audit-progress" aria-live="polite"></output> ${empty}<small>${esc(
+      t.auditPresetWarning
+    )}</small></form>`
 }
 
-const agentSection = (pageItems: readonly StatusItem[], all: readonly StatusItem[], w: PageWindow): string => {
+const agentSection = (
+  pageItems: readonly StatusItem[],
+  all: readonly StatusItem[],
+  w: PageWindow,
+  t: UiStrings
+): string => {
   const hints = [...new Set(pageItems.map((item) => item.next))]
   const hintList = hints.length > 0 ? `<ul>${hints.map((hint) => `<li>${esc(hint)}</li>`).join('')}</ul>` : ''
   const rows = pageItems
-    .map((item, index) =>
-      queueRow(item, { decideForm: false, explainForItem: false, head: null }, index)
-    )
+    .map((item, index) => queueRow(item, { decideForm: false, explainForItem: false, head: null }, index, t))
     .join('')
-  return `${auditControls(all)}<section aria-labelledby="agent-lane-title"><h2 id="agent-lane-title">Agent lane (${w.total})</h2>${hintList}${queueTable(
-    'agent-lane-rows',
-    caption('agent', w),
-    rows,
-    'empty'
-  )}</section>`
+  return `${auditControls(all, t)}<section aria-labelledby="agent-lane-title"><h2 id="agent-lane-title">${esc(
+    t.routeTitle.agent
+  )} (${w.total})</h2>${hintList}${queueTable('agent-lane-rows', caption('agent', w, t), rows, t.laneEmpty, t)}</section>`
 }
 
 const evidenceCell = (clause: UiClause): string => {
@@ -325,9 +338,11 @@ const clauseRow = (clause: UiClause): string => {
   )}</a> ${esc(clause.title)}</td><td>${riskBadge(clause.risk)}</td><td>${evidenceCell(clause)}</td></tr>`
 }
 
-const specsSection = (pageClauses: readonly UiClause[], w: PageWindow): string => {
+const specsSection = (pageClauses: readonly UiClause[], w: PageWindow, t: UiStrings): string => {
   if (w.total === 0) {
-    return '<section id="all-specs" aria-labelledby="all-specs-title"><h2 id="all-specs-title">All Specs (0)</h2><p>no live clauses</p></section>'
+    return `<section id="all-specs" aria-labelledby="all-specs-title"><h2 id="all-specs-title">${esc(
+      t.routeTitle.specs
+    )} (0)</h2><p>${esc(t.specsEmpty)}</p></section>`
   }
   const groups: { specPath: string; clauses: UiClause[] }[] = []
   for (const clause of pageClauses) {
@@ -338,35 +353,40 @@ const specsSection = (pageClauses: readonly UiClause[], w: PageWindow): string =
   const bodies = groups
     .map(
       ({ specPath, clauses }) =>
-        `<tbody data-spec="${esc(specPath)}"><tr><th colspan="3" scope="rowgroup"><code>${esc(specPath)}</code> (本页 ${clauses.length})</th></tr>${clauses
-          .map(clauseRow)
-          .join('')}</tbody>`
+        `<tbody data-spec="${esc(specPath)}"><tr><th colspan="3" scope="rowgroup"><code>${esc(specPath)}</code> ${esc(
+          t.specsGroupCount(clauses.length)
+        )}</th></tr>${clauses.map(clauseRow).join('')}</tbody>`
     )
     .join('')
-  return `<section id="all-specs" aria-labelledby="all-specs-title"><h2 id="all-specs-title">All Specs (${w.total})</h2><table><caption>${esc(
-    caption('specs', w)
-  )}</caption><thead><tr><th scope="col">Clause</th><th scope="col">Risk</th><th scope="col">Evidence</th></tr></thead>${bodies}</table></section>`
+  return `<section id="all-specs" aria-labelledby="all-specs-title"><h2 id="all-specs-title">${esc(
+    t.routeTitle.specs
+  )} (${w.total})</h2><table><caption>${esc(caption('specs', w, t))}</caption><thead><tr><th scope="col">${esc(
+    t.colClause
+  )}</th><th scope="col">${esc(t.colRisk)}</th><th scope="col">${esc(t.colEvidence)}</th></tr></thead>${bodies}</table></section>`
 }
 
-const decidedRow = (clause: UiClause): string => {
+const decidedRow = (clause: UiClause, t: UiStrings): string => {
   const key = `${clause.specPath}#${clause.clauseId}`
   const state = clause.decisionVerdict === 'pass' ? statusChip('ok', '✓', 'pass') : statusChip('danger', '✗', 'fail')
   return `<tr data-row="${esc(key)}"><td>${esc(key)} ${esc(clause.title)}</td><td>${state}</td><td><a href="${esc(
     briefHref(clause.specPath, clause.clauseId)
-  )}">brief</a></td></tr>`
+  )}">${esc(t.briefLink)}</a></td></tr>`
 }
 
-const decidedSection = (pageClauses: readonly UiClause[], w: PageWindow): string => {
-  const rows = pageClauses.map(decidedRow).join('')
-  return `<section aria-labelledby="decided-title"><h2 id="decided-title">Decided manual clauses at HEAD (${w.total})</h2><table><caption>${esc(
-    caption('decisions', w)
-  )}</caption><thead><tr><th scope="col">条款</th><th scope="col">Verdict</th><th scope="col">Brief</th></tr></thead><tbody>${
-    rows || '<tr><td colspan="3">none yet</td></tr>'
+const decidedSection = (pageClauses: readonly UiClause[], w: PageWindow, t: UiStrings): string => {
+  const rows = pageClauses.map((clause) => decidedRow(clause, t)).join('')
+  return `<section aria-labelledby="decided-title"><h2 id="decided-title">${esc(t.routeTitle.decisions)} (${
+    w.total
+  })</h2><table><caption>${esc(caption('decisions', w, t))}</caption><thead><tr><th scope="col">${esc(
+    t.colClause
+  )}</th><th scope="col">${esc(t.colVerdict)}</th><th scope="col">${esc(t.colBrief)}</th></tr></thead><tbody>${
+    rows || `<tr><td colspan="3">${esc(t.decidedEmpty)}</td></tr>`
   }</tbody></table></section>`
 }
 
 export const renderConsoleFamilyPage = (input: ConsolePageInput): string => {
   const { route, snapshot } = input
+  const t = uiStrings(input.lang ?? DEFAULT_UI_LANG)
   const interactive = route === 'queue' || route === 'agent'
   const win = (total: number): PageWindow => pageWindow(total, input.page, input.pageSize)
   let w: PageWindow
@@ -374,35 +394,37 @@ export const renderConsoleFamilyPage = (input: ConsolePageInput): string => {
   if (route === 'queue') {
     const items = snapshot.status.items.filter((item) => item.lane === 'human')
     w = win(items.length)
-    body = queueSection(items.slice(w.start, w.end), w, snapshot.head)
+    body = queueSection(items.slice(w.start, w.end), w, snapshot.head, t)
   } else if (route === 'agent') {
     const items = snapshot.status.items.filter((item) => item.lane === 'agent')
     w = win(items.length)
-    body = agentSection(items.slice(w.start, w.end), snapshot.status.items, w)
+    body = agentSection(items.slice(w.start, w.end), snapshot.status.items, w, t)
   } else if (route === 'specs') {
     w = win(snapshot.clauses.length)
-    body = specsSection(snapshot.clauses.slice(w.start, w.end), w)
+    body = specsSection(snapshot.clauses.slice(w.start, w.end), w, t)
   } else {
     const clauses = snapshot.clauses.filter((clause) => clause.decisionVerdict === 'pass' || clause.decisionVerdict === 'fail')
     w = win(clauses.length)
-    body = decidedSection(clauses.slice(w.start, w.end), w)
+    body = decidedSection(clauses.slice(w.start, w.end), w, t)
   }
   const notice = input.auditResult !== undefined ? `<p id="audit-result">${esc(input.auditResult)}</p>` : ''
-  const main = `<main id="main">${route === 'queue' ? summary(snapshot) : ''}${workspaceAlert(
+  const main = `<main id="main">${route === 'queue' ? summary(snapshot, t) : ''}${workspaceAlert(
     snapshot,
-    route
-  )}${route === 'queue' ? featureHealthSection(snapshot) : ''}${
-    route === 'queue' ? explainControls() : ''
-  }${notice}${body}${paginationNav(ROUTE_PATH[route], w)}${
-    route === 'queue' ? uncoveredIntentSection(snapshot) : ''
+    route,
+    t
+  )}${route === 'queue' ? featureHealthSection(snapshot, t) : ''}${
+    route === 'queue' ? explainControls(t) : ''
+  }${notice}${body}${paginationNav(ROUTE_PATH[route], w, t)}${
+    route === 'queue' ? uncoveredIntentSection(snapshot, t) : ''
   }</main>`
   return pageShell({
     title: 'urtext console',
     ...(interactive ? { csrfToken: input.csrfToken } : {}),
-    header: header(snapshot),
-    nav: appNav(route, w.page),
+    header: header(snapshot, t),
+    nav: appNav(route, w.page, t),
     main,
-    ...(interactive ? { script: CONSOLE_SCRIPT } : {}),
+    strings: t,
+    ...(interactive ? { script: consoleScript(t) } : {}),
   })
 }
 

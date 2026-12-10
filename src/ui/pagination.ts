@@ -1,4 +1,5 @@
 import { esc } from './html.js'
+import type { UiStrings } from './strings.js'
 
 import { parsePositiveInt } from './contracts.js'
 
@@ -38,15 +39,19 @@ export const pageWindow = (total: number, requested: number, pageSize: number): 
 export const pageHref = (basePath: string, page: number): string =>
   page === 1 ? basePath : `${basePath}?page=${page}`
 
-export const paginationNav = (basePath: string, w: PageWindow): string => {
+/** `data-nav="pagination"` is what the stylesheet and the tests key on: the
+ * aria-label is translated, so it cannot carry a stable selector. */
+export const paginationNav = (basePath: string, w: PageWindow, t: UiStrings): string => {
   if (w.pageCount === 1) return ''
   const previous =
     w.page === 1
-      ? '<span data-tone="muted" aria-disabled="true">← 上一页</span>'
-      : `<a rel="prev" href="${esc(pageHref(basePath, w.page - 1))}">← 上一页</a>`
+      ? `<span data-tone="muted" aria-disabled="true">${esc(t.previousPage)}</span>`
+      : `<a rel="prev" href="${esc(pageHref(basePath, w.page - 1))}">${esc(t.previousPage)}</a>`
   const next =
     w.page === w.pageCount
-      ? '<span data-tone="muted" aria-disabled="true">下一页 →</span>'
-      : `<a rel="next" href="${esc(pageHref(basePath, w.page + 1))}">下一页 →</a>`
-  return `<nav aria-label="分页">${previous} <span>第 ${w.page} / 共 ${w.pageCount} 页（共 ${w.total} 条）</span> ${next}</nav>`
+      ? `<span data-tone="muted" aria-disabled="true">${esc(t.nextPage)}</span>`
+      : `<a rel="next" href="${esc(pageHref(basePath, w.page + 1))}">${esc(t.nextPage)}</a>`
+  return `<nav data-nav="pagination" aria-label="${esc(t.paginationLabel)}">${previous} <span>${esc(
+    t.pageStatus(w.page, w.pageCount, w.total)
+  )}</span> ${next}</nav>`
 }

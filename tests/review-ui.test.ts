@@ -219,17 +219,31 @@ describe('handleDecide', () => {
     expect(handleDecide(db, root, { key: 'specs/x/spec.md#C001', verdict: 'fail' }, 'a').status).toBe(200)
   })
 
+  // A refusal the workspace imposes is 409/404, not 400 — a correct client must
+  // be able to tell "my request was malformed" from "the workspace forbids it".
   test('a non-manual clause is rejected (P2 guard)', () => {
     const root = setupRepo()
     const res = handleDecide(db, root, { key: 'specs/x/spec.md#C002', verdict: 'pass', note: 'x' }, 'alice')
-    expect(res.status).toBe(400)
+    expect(res.status).toBe(409)
     expect(res.body).toHaveProperty('error')
   })
 
   test('an unknown clause is rejected', () => {
     const root = setupRepo()
     const res = handleDecide(db, root, { key: 'specs/x/spec.md#C999', verdict: 'pass', note: 'x' }, 'alice')
-    expect(res.status).toBe(400)
+    expect(res.status).toBe(404)
+  })
+
+  test('`decision` is accepted as an alias for `verdict`', () => {
+    const root = setupRepo()
+    const res = handleDecide(
+      db,
+      root,
+      { key: 'specs/x/spec.md#C001', decision: 'pass', note: 'reviewed the manual clause' },
+      'alice'
+    )
+    expect(res.status).toBe(200)
+    expect(buildUiSnapshot(db, root).decided).toBe(1)
   })
 
   test('a malformed verdict or key is rejected without touching the ledger', () => {
@@ -343,7 +357,7 @@ describe('operator console (v3)', () => {
       config: DEFAULT_UI_RENDER_CONFIG,
     })
     expect(result.body.view.impact.affectedClauses).toEqual([{ specPath: 'specs/x/spec.md', clauseId: 'C003' }])
-    expect(html).toContain('Stale Dependencies / 下游依赖')
+    expect(html).toContain('Stale dependencies')
     expect(html).toContain('/brief?spec=specs%2Fx%2Fspec.md&amp;clause=C003')
   })
 
@@ -364,9 +378,9 @@ describe('operator console (v3)', () => {
     })
     expect(html).toContain('data-state="risk-high"')
     expect(html).toContain('data-state="no-evidence"')
-    expect(html).toContain('尚无映射代码')
-    expect(html).toContain('无下游依赖')
-    expect(html).toContain('映射状态')
+    expect(html).toContain('No mapped code yet')
+    expect(html).toContain('no downstream dependents')
+    expect(html).toContain('Mapping status')
   })
 
   test('brief error page escapes the refusal and never emits a risk conclusion', () => {
@@ -380,7 +394,7 @@ describe('operator console (v3)', () => {
   test('high-risk manual decide from the ui needs the brief-hash it can fetch', () => {
     const root = setupRepo('## C003 ship gate <!-- oracle:manual risk:high req:FR001 -->')
     const key = 'specs/x/spec.md#C003'
-    expect(handleDecide(db, root, { key, verdict: 'pass', note: 'x' }, 'a').status).toBe(400)
+    expect(handleDecide(db, root, { key, verdict: 'pass', note: 'x' }, 'a').status).toBe(409)
     const brief = handleBrief(db, root, 'specs/x/spec.md', 'C003')
     if (!('ok' in brief.body)) throw new Error('expected a brief')
     const res = handleDecide(
@@ -500,10 +514,10 @@ describe('explain boundary', () => {
     const prompt = prompts[0]!
     expect(prompt).toContain('BEGIN_URTEXT_FACTS')
     expect(prompt).toContain('END_URTEXT_FACTS')
-    expect(prompt).toContain('## 为什么需要你')
-    expect(prompt).toContain('## 批准与拒绝分别意味着什么')
-    expect(prompt).toContain('## 哪里有风险信号')
-    expect(prompt).toContain('JSON 字段路径')
+    expect(prompt).toContain('## Why this needs you')
+    expect(prompt).toContain('## What approving and rejecting each mean')
+    expect(prompt).toContain('## Where the risk signals are')
+    expect(prompt).toContain('cite a JSON field path')
     expect(prompt).not.toContain('evidenceOutput')
     expect(prompt).not.toContain('briefHistory')
     expect(prompt).not.toContain('temporary explanation')

@@ -40,7 +40,7 @@ Fixed order: skip link → header (nav: ← console · 查看全部 Specs · 刷
 
 ## 5. Semantic attribute/ID registry
 
-Static IDs: `#main`, `#console-title`, `#your-queue-title`, `#agent-lane-title`, `#all-specs`, `#all-specs-title`, `#decided-title`, `#brief-title`, `#mappings-title`, `#stale-dependencies-title`, `#raw-brief-title`, `#review-title`, `#audit-runner`, `#audit-progress`, `#audit-result`, `#review-msg`, `#explain-out`, `#error-title`. `#agent-lane-title` is an `<h2>` id. `data-*` contracts: `data-banner="unmapped|unmapped-error|wip"`, `data-state="risk-high|risk-low|fresh|stale|no-evidence|dependent-*|error"`, `data-row="{queue-or-decision-key}"`, `data-spec="{spec-path}"`, `data-clause="{spec}#{id}"`, `data-section="mappings|stale-dependencies"`, `data-tone="ok|warn|danger|muted"`. Navigation contracts: `nav[aria-label="页面导航"]`, `nav[aria-label="分页"]`, `a[rel="prev"|"next"]`, and exactly one `aria-current="page"` in the page navigation. Every `aria-labelledby` target must exist and be unique per rendered page.
+Static IDs: `#main`, `#console-title`, `#your-queue-title`, `#agent-lane-title`, `#all-specs`, `#all-specs-title`, `#decided-title`, `#brief-title`, `#mappings-title`, `#stale-dependencies-title`, `#raw-brief-title`, `#review-title`, `#audit-runner`, `#audit-progress`, `#audit-result`, `#review-msg`, `#explain-out`, `#error-title`. `#agent-lane-title` is an `<h2>` id. `data-*` contracts: `data-banner="unmapped|unmapped-error|wip"`, `data-state="risk-high|risk-low|fresh|stale|no-evidence|dependent-*|error"`, `data-row="{queue-or-decision-key}"`, `data-spec="{spec-path}"`, `data-clause="{spec}#{id}"`, `data-section="mappings|stale-dependencies"`, `data-tone="ok|warn|danger|muted"`. Navigation contracts: `nav[data-nav="page"]`, `nav[data-nav="pagination"]` (the `aria-label` on both is translated, so it cannot carry a stable selector), `a[rel="prev"|"next"]`, and exactly one `aria-current="page"` in the page navigation. Every `aria-labelledby` target must exist and be unique per rendered page.
 
 ## 6. Status vocabulary
 
@@ -94,6 +94,10 @@ All dynamic values pass through `esc()` before interpolation — no exceptions. 
 ## 14. Thresholds
 
 `UiRenderConfig.diffOpenMaxLines` defaults to `80`; `UiRenderConfig.diffDisplayMaxLines` defaults to `2000`. Overridable via `URTEXT_UI_DIFF_OPEN_MAX_LINES` / `URTEXT_UI_DIFF_DISPLAY_MAX_LINES`; both must parse as positive integers or `readUiRenderConfig` throws (fail-fast, no silent clamping). Console-family pagination defaults to 20 items per page and can be overridden by positive-integer `URTEXT_UI_PAGE_SIZE`; this is server/UI-internal configuration and is not part of the public `UiRenderConfig` contract. The `>150 clauses` / `>8 specs` values in §1 are non-runtime design guidance only.
+
+## 14.1 UI language
+
+Every user-visible string lives in `src/ui/strings.ts` as two complete tables, `en` and `zh`; `URTEXT_UI_LANG` selects one (`en` by default) and an unsupported value throws `ConfigError`, same fail-fast rule as the thresholds above. The environment is read exactly once, in `startUiServerWithDeps`, before the port binds; renderers stay pure and take the selected table as data (`lang?: UiLang` on `ConsolePageInput`/`BriefPageInput`, a third parameter on `renderBriefErrorPage`). Status vocabulary, command syntax, and product names are deliberately untranslated — they are the tokens the CLI prints and the operator greps. Because the copy is translated, stylesheet and test selectors key on `data-nav="page"` / `data-nav="pagination"`, never on `aria-label` text.
 
 ## 15. Testing contract
 

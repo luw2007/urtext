@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import DatabaseConstructor, { type Database } from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { importVerdicts, latestEvidence } from '../src/audit.js'
+import { run } from '../src/cli.js'
 import { recordDecision } from '../src/decision.js'
 import { openRegistry } from '../src/registry.js'
 import { currentHead } from '../src/review.js'
@@ -134,8 +135,10 @@ describe('buildStatus lanes', () => {
     const dep = statusOf(root).items.find((entry) => entry.key === 'specs/x/spec.md#C002')
     expect(dep).toMatchObject({
       lane: 'agent',
-      primary: 'missing_evidence',
-      reasons: ['missing_evidence', 'stale', 'unaudited'],
+      // C002's own text did not change; the spec file's revision moved, which
+      // detaches its evidence. `evidence_superseded` says which of the two.
+      primary: 'evidence_superseded',
+      reasons: ['evidence_superseded', 'stale', 'unaudited'],
       invalidationSource: 'specs/x/spec.md#C001',
     })
 
@@ -250,5 +253,30 @@ describe('buildStatus unmapped + wip', () => {
       wipLimit: 1,
     })
     expect(report.wip).toEqual({ limit: 1, exceeded: true })
+  })
+})
+
+describe('status --wip-limit rejection', () => {
+  // The env-knob policy already says exactly what was wrong with a bad numeric
+  // value; a flag carrying the same kind of value should not answer with bare
+  // usage, which sends the reader hunting for a syntax error they did not make.
+  test.each([
+    [['status', '--wip-limit', '0'], '"0"'],
+    [['status', '--wip-limit', 'x'], '"x"'],
+    [['status', '--wip-limit'], 'nothing'],
+  ])('%j names the offending value', (argv, expected) => {
+    const root = makeRepo(['## C001 clause <!-- oracle:manual req:FR001 -->'])
+    const errors: string[] = []
+    vi.spyOn(console, 'error').mockImplementation((value) => errors.push(String(value)))
+    const previous = process.cwd()
+    try {
+      process.chdir(root)
+      expect(run(argv)).toBe(1)
+      expect(errors[0]).toBe(`--wip-limit must be a positive integer, got ${expected}`)
+      expect(errors[1]).toBe('Usage: urtext status [--json] [--wip-limit <n>]')
+    } finally {
+      process.chdir(previous)
+      vi.restoreAllMocks()
+    }
   })
 })

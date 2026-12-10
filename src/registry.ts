@@ -28,7 +28,11 @@ export type IndexOutcome =
       kind: 'unchanged'
       revision: number
       status: 'ready' | 'building' | 'tombstoned'
-      /** Populated by the scanner for building clause files (fail-closed check UX). */
+      /**
+       * Re-derived diagnostics for a building file, so `check`/`verify` can
+       * explain the failure on every run rather than only the first index.
+       * Clause files are backfilled by the scanner; task files fill it here.
+       */
       errors?: (ClauseParseError | TaskParseError | CrossRefError)[]
     }
   | {
@@ -349,9 +353,6 @@ export const indexTaskFile = (
   const { specPath, content, timestamp, unitClauseIds } = input
   const contentHash = hashContent(content)
   const latest = latestRevision(db, specPath)
-  if (latest && latest.status !== 'tombstoned' && latest.content_hash === contentHash) {
-    return { kind: 'unchanged', revision: latest.revision, status: latest.status }
-  }
 
   const parsed = parseTaskFile(content)
   const crossRefErrors: CrossRefError[] = []
@@ -368,8 +369,19 @@ export const indexTaskFile = (
       }
     }
   }
-
   const errors = [...parsed.errors, ...crossRefErrors]
+
+  if (latest && latest.status !== 'tombstoned' && latest.content_hash === contentHash) {
+    // Re-derived, not stored: a building checklist must keep explaining itself
+    // on every scan, not just the one that first indexed it.
+    return {
+      kind: 'unchanged',
+      revision: latest.revision,
+      status: latest.status,
+      ...(latest.status === 'building' ? { errors } : {}),
+    }
+  }
+
   const nextRevision = (latest?.revision ?? 0) + 1
   const status: 'ready' | 'building' = errors.length === 0 ? 'ready' : 'building'
 

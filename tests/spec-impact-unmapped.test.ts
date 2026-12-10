@@ -56,7 +56,8 @@ describe('workspace unmapped impact', () => {
     rmSync(join(root, '.git'), { recursive: true, force: true })
     const failed = buildUiSnapshot(db, root)
     expect(failed.unmapped).toEqual([])
-    expect(failed.unmappedError).toContain('git diff failed')
+    // Names the condition rather than relaying git's `--no-index` usage dump.
+    expect(failed.unmappedError).toContain('not a git repository')
   })
 
   test('renders hunk and failure banners as separate escaped states', () => {

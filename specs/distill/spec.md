@@ -62,7 +62,7 @@ Then it accepts existing files, directories, and globs as implementation evidenc
 
 Given a user invokes CLI help,
 When the distill feature is present,
-Then help documents `distill discover`, `distill coverage`, `distill validate`, `distill cluster`, `distill baseline`, and `distill promote` with their output boundary.
+Then help documents `distill discover`, `distill coverage`, `distill validate`, `distill cluster`, `distill baseline`, `distill snapshot`, and `distill promote` with their output boundary.
 
 ## C006 Codebase-to-spec synthesis produces review-only candidates <!-- oracle:cmd:sh%20scripts/oracle-skill.sh%20codebase-to-spec risk:high refs:specs/distill/spec.md#C001,specs/distill/spec.md#C002 req:FR001,FR004 -->
 

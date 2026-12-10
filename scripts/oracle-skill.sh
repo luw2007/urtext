@@ -23,6 +23,22 @@ case "${1:?usage: oracle-skill.sh <skill-name>}" in
     check 'Status\*\*: Candidate — not canonical' "$template"
     check 'req:FR' "$template"
     ;;
+  product-snapshot)
+    skill=.claude/skills/product-snapshot/SKILL.md
+    test -f "$skill" && echo "verified: $skill exists"
+    check '\.urtext/distill/snapshot/manifest\.json' "$skill"
+    check 'Mark every claim `observed` or `inferred`' "$skill"
+    check '\[evidence:' "$skill"
+    check 'snapshot:prose:start' "$skill"
+    check '\*\*Prose fileset\*\*' "$skill"
+    check 'Never present prose as intent' "$skill"
+    check 'only domains whose `Fileset` changed' "$skill"
+    check 'Golden flows' "$skill"
+    check 'flows run' "$skill"
+    check 'demo\.cast' "$skill"
+    check '\[demo:' "$skill"
+    check 'urtext sandbox' "$skill"
+    ;;
   *)
     echo "unknown skill: $1" >&2
     exit 1

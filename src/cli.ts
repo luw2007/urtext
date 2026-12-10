@@ -3,7 +3,8 @@
  * Urtext CLI — v0 surface:
  *
  *   urtext index          Scan specs/ and reconcile the clause registry.
- *   urtext check [--diff] Index, then report errors; exit 1 when any file is `building`
+ *   urtext check [--diff] [--json]
+ *                         Index, then report errors; exit 1 when any file is `building`
  *                         or any cross-file ref is unknown. `--diff` additionally
  *                         fails on unmapped working-tree changes (VISION P3).
  *   urtext status [--json] [--wip-limit <n>]
@@ -20,7 +21,10 @@
  *                         Which clauses constrain this line.
  *   urtext audit --export | --import <file>
  *                         Cross-model meta-verification protocol (evidence coverage).
- *   urtext gate [--diff]  Risk-tier adjudication: which clauses auto-pass vs need a human.
+ *   urtext gate [--diff] [--json]  Risk-tier adjudication: which clauses auto-pass vs need a human.
+ *   urtext sandbox create|list|close <id>|open <id>
+ *                         Ephemeral local git worktree pinned at a recorded SHA, for
+ *                         explicitly rerunning declared snapshot flows (P4).
  *   urtext --help | -h
  *
  * Registry lives at `.urtext/registry.sqlite` under the workspace root (cwd).
@@ -28,37 +32,40 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
 import DatabaseConstructor from 'better-sqlite3'
 
-import { coverage as auditCoverage, exportRequest, importVerdicts, type AuditVerdictInput } from './audit.js'
 import { buildBrief, renderBriefText } from './brief.js'
-import { runAuditAgent, type AuditorId } from './audit-runner.js'
+import { rejectUnknownFlags, runDistillCommand, runFlowsCli, runSandboxCli } from './cli-distill.js'
+import { parseClauseTarget, runAuditCommand, runIndexCheckVerify } from './cli-verify.js'
 import { listDecisions, recordDecision } from './decision.js'
-import { baseline, baselineValidation, cluster, coverage as distillCoverage, discover, distillUsage, l2IntentReview, l2IntentReviewValidation, promote, runBaseline, validate } from './distill.js'
+import { distillUsage } from './distill.js'
 import { classifyUnmapped } from './contract-classify.js'
 import { loadContracts } from './contract-parser.js'
 import { blame, detectUnmapped, recordAck, recordMapping } from './dwarf.js'
+import { ConfigError } from './env.js'
 import { adjudicate } from './gate.js'
-import { impact, impactRequirement } from './linker.js'
+import { impact, impactRequirement, isLiveClause } from './linker.js'
 import { openRegistry } from './registry.js'
 import { scanWorkspace } from './scanner.js'
 import { buildStatus } from './status.js'
 import { currentHead, recordReview, worktreeDirty } from './review.js'
 import { briefHistory } from './review-ui.js'
-import { verifyWorkspace } from './verifier.js'
 import { startUiServer } from './ui-server.js'
+
+export { runFlowsCli, runSandboxCli } from './cli-distill.js'
 
 const USAGE = [
   'Usage:',
   '  urtext index     Scan specs/ and reconcile the clause registry.',
-  '  urtext check [--diff]',
+  '  urtext check [--diff] [--json]',
   '                   Index, then report errors; exit 1 on any building revision',
   '                   or unknown cross-file ref. --diff also fails on unmapped',
-  '                   working-tree changes.',
+  '                   working-tree changes. --json emits the urtext.check/1 report',
+  '                   instead of the text summary (same exit code).',
   '  urtext verify [<spec-path>#<clause-id>] [--incremental]',
   '                   Index + check, then run every clause oracle (or just one)',
   '                   and record evidence; exit 1 on any failing clause.',
@@ -86,7 +93,7 @@ const USAGE = [
   '  urtext audit --export | --import <file>',
   '                   Meta-verification: export the evidence-coverage package for a',
   '                   different-preset auditor, or import its agree/disagree verdicts.',
-  '  urtext gate [--diff]',
+  '  urtext gate [--diff] [--json]',
   '                   Risk-tier adjudication; --diff also counts unmapped changes.',
   '                   exit 1 when any clause needs a human.',
   '  urtext review <spec-path>#<clause-id> --approve|--reject [--brief <hash>] [note…]',
@@ -103,6 +110,15 @@ const USAGE = [
   '                   click; writes the Decision ledger. Ctrl-C to quit.',
   '  urtext decisions List the Decision ledger, newest first.',
   distillUsage(),
+  '  urtext sandbox create | list | close <id> | open <id>',
+  '                   Create an ephemeral local git worktree pinned at the current',
+  '                   recorded HEAD and replay only declared snapshot flows in it.',
+  '                   State: manifests under .urtext/sandboxes/, worktrees beside the',
+  '                   repository under ../.urtext-sandboxes/; `close` removes only those.',
+  '                   A sandbox is Git checkout isolation at a pinned revision — not a',
+  '                   product environment: it starts no undeclared service, seeds no data,',
+  '                   touches no remote, and never mirrors production. `open` serves a',
+  '                   loopback page whose Run control executes declared flows only.',
   '',
   'The registry lives at .urtext/registry.sqlite under the current directory.',
 ].join('\n')
@@ -114,15 +130,6 @@ const reviewerName = (): string => {
   const gitUser = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' })
   const name = gitUser.status === 0 ? gitUser.stdout.trim() : ''
   return name || process.env.USER || 'unknown'
-}
-
-/** `<spec-path>#C<n>` → parts, or null. */
-const parseClauseTarget = (target: string | undefined): { specPath: string; clauseId: string } | null => {
-  const hash = target?.lastIndexOf('#') ?? -1
-  if (!target || hash <= 0) return null
-  const specPath = target.slice(0, hash)
-  const clauseId = target.slice(hash + 1)
-  return /^C\d+$/.test(clauseId) ? { specPath, clauseId } : null
 }
 
 /** `<spec-path>#FR<n>` → parts, or null. Bare FR ids are not CLI targets. */
@@ -149,33 +156,27 @@ const parseRangeTarget = (
     : null
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
-
-/** Validate a parsed audit file into verdict inputs without trusting its shape. */
-const normalizeVerdicts = (parsed: unknown): AuditVerdictInput[] | null => {
-  if (!isRecord(parsed) || !Array.isArray(parsed.verdicts)) return null
-  const verdicts: AuditVerdictInput[] = []
-  for (const item of parsed.verdicts) {
-    if (!isRecord(item)) return null
-    const { evidenceId, auditor, verdict, note } = item
-    if (typeof evidenceId !== 'number' || !Number.isInteger(evidenceId)) return null
-    if (typeof auditor !== 'string' || auditor.length === 0) return null
-    if (verdict !== 'agree' && verdict !== 'disagree') return null
-    if (note !== undefined && typeof note !== 'string') return null
-    verdicts.push({ evidenceId, auditor, verdict, ...(note !== undefined ? { note } : {}) })
-  }
-  return verdicts
-}
-
-const parseAuditor = (value: string | undefined): AuditorId | null => {
-  if (value === 'claude' || value === 'codex' || value === 'traex' || value === 'omp') return value
-  return null
-}
+/**
+ * `map`/`ack` record the observed diff hunk, not the claimed range (D4). Say so
+ * when the two differ, or the very next `blame` on a claimed-only line denies
+ * the mapping the user was just told about.
+ */
+const snappedNote = (
+  claim: { lineStart: number; lineEnd: number },
+  recorded: { lineStart: number; lineEnd: number }
+): string =>
+  claim.lineStart === recorded.lineStart && claim.lineEnd === recorded.lineEnd
+    ? ''
+    : ` (snapped to the observed hunk; you claimed ${claim.lineStart}-${claim.lineEnd})`
 
 const openWorkspaceRegistry = (workspaceRoot: string) => {
   const dir = join(workspaceRoot, '.urtext')
   mkdirSync(dir, { recursive: true })
+  // A self-ignoring registry directory. Without it every consumer workspace is
+  // permanently dirty, which makes `review` and `gate` fail closed forever.
+  // Writing `.urtext/.gitignore` keeps us out of the user's own .gitignore.
+  const ignore = join(dir, '.gitignore')
+  if (!existsSync(ignore)) writeFileSync(ignore, '*\n')
   const db = new DatabaseConstructor(join(dir, 'registry.sqlite'))
   db.pragma('journal_mode = WAL')
   openRegistry(db)
@@ -205,167 +206,38 @@ export const run = (argv: string[]): number => {
     decide: true,
     decisions: true,
     distill: true,
+    // `sandbox` is deliberately absent: it is long-running/async and is
+    // dispatched to runSandboxCli before run() is ever reached.
   }
   if (COMMANDS[command] !== true) {
     console.error(`Unknown command: ${command}\n\n${USAGE}`)
     return 1
   }
 
+  // Asking for `verify --json` and silently getting prose is worse than being
+  // told the flag does not exist. `map`, `ack`, `review` and `decide` are
+  // absent: they take a trailing free-text note, where a `--word` is note text.
+  const COMMAND_FLAGS: Record<string, readonly string[]> = {
+    index: [],
+    check: ['--diff', '--json'],
+    verify: ['--incremental'],
+    status: ['--json', '--wip-limit'],
+    brief: ['--json'],
+    impact: [],
+    blame: [],
+    gate: ['--diff', '--json'],
+    decisions: [],
+    audit: ['--export', '--import', '--run', '--model', '--profile'],
+    distill: ['--target', '--confirm', '--domain', '--flow'],
+  }
+  const accepted = COMMAND_FLAGS[command]
+  if (accepted && rejectUnknownFlags(command, argv.slice(1), accepted)) return 1
+
   const workspaceRoot = process.cwd()
   const db = openWorkspaceRegistry(workspaceRoot)
   try {
-    if (command === 'distill') {
-      const mode = argv[1]
-      const facts = discover(workspaceRoot)
-      if (mode === 'discover') {
-        console.log(JSON.stringify(facts, null, 2))
-        return 0
-      }
-      if (mode === 'cluster') {
-        console.log(JSON.stringify(cluster(facts, workspaceRoot), null, 2))
-        return 0
-      }
-      if (mode === 'baseline') {
-        const domains = cluster(facts, workspaceRoot)
-        const manifest = baseline(facts, domains, workspaceRoot)
-        if (argv[2] === 'validate') {
-          const report = baselineValidation(facts, domains, manifest)
-          for (const error of report.errors) console.error(`  ✗ ${error}`)
-          if (report.errors.length > 0) return 1
-          console.log(`Baseline is valid: ${manifest.groups.length} executable groups, ${manifest.gaps.length} gaps.`)
-          return 0
-        }
-        if (argv[2] === 'run') {
-          const evidence = runBaseline(manifest, workspaceRoot)
-          const failures = evidence.groups.filter((group) => group.verdict === 'fail')
-          console.log(`${evidence.groups.length - failures.length} pass, ${failures.length} fail`)
-          return failures.length === 0 ? 0 : 1
-        }
-        console.log(JSON.stringify(manifest, null, 2))
-        return 0
-      }
-      if (mode === 'l2') {
-        const domains = cluster(facts, workspaceRoot)
-        const observedBaseline = baseline(facts, domains, workspaceRoot)
-        const review = l2IntentReview(facts, domains, observedBaseline, workspaceRoot)
-        if (argv[2] === 'validate') {
-          const report = l2IntentReviewValidation(facts, domains, observedBaseline, review, workspaceRoot)
-          for (const error of report.errors) console.error(`  ✗ ${error}`)
-          if (report.errors.length > 0) return 1
-          console.log(`L2 review inventory is valid: ${review.domains.length} structural domains.`)
-          return 0
-        }
-        console.log(JSON.stringify(review, null, 2))
-        return 0
-      }
-      if (mode === 'coverage') {
-        const report = distillCoverage(facts, workspaceRoot)
-        for (const gap of report.missingEvidence) {
-          console.log(`  ✗ ${gap.feature}: missing declared evidence ${gap.path}`)
-        }
-        for (const path of report.unownedObservedFiles) {
-          console.log(`  ? unowned observed file ${path}`)
-        }
-        console.log(`\n${report.missingEvidence.length} missing declaration(s), ${report.unownedObservedFiles.length} unowned observed file(s)`)
-        return 0
-      }
-      if (mode === 'validate') {
-        const report = validate(facts, workspaceRoot)
-        for (const error of report.errors) {
-          console.log(`  ✗ ${error.feature}: [${error.kind}] ${error.path}`)
-        }
-        if (report.errors.length > 0) {
-          console.error(`\n${report.errors.length} distill validation failure(s).`)
-          return 1
-        }
-        console.log('Distill declarations are valid.')
-        return 0
-      }
-      if (mode === 'promote') {
-        const draft = argv[2]
-        const targetFlag = argv.indexOf('--target')
-        const target = targetFlag >= 0 ? argv[targetFlag + 1] : undefined
-        if (!draft || !target || !argv.includes('--confirm')) {
-          console.error('Usage: urtext distill promote <draft> --target <feature> --confirm')
-          return 1
-        }
-        try {
-          const report = promote(workspaceRoot, draft, target, true)
-          console.log(`promoted: ${report.promoted.join(', ') || '(none)'}`)
-          console.log(`retained: ${report.retained.join(', ') || '(none)'}`)
-          return 0
-        } catch (error) {
-          console.error(error instanceof Error ? error.message : String(error))
-          return 1
-        }
-      }
-      console.error('Usage: urtext distill <discover|coverage|validate|cluster|baseline [validate|run]|l2 [validate]|promote>')
-      return 1
-    }
-    if (command === 'audit') {
-      const mode = argv[1]
-      scanWorkspace(db, workspaceRoot)
-      if (mode === '--export') {
-        console.log(JSON.stringify(exportRequest(db), null, 2))
-        return 0
-      }
-      if (mode === '--import') {
-        const file = argv[2]
-        if (!file) {
-          console.error('Usage: urtext audit --import <file>')
-          return 1
-        }
-        const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
-        const verdicts = normalizeVerdicts(parsed)
-        if (verdicts === null) {
-          console.error('Invalid audit file: expected {verdicts:[{evidenceId,auditor,verdict,note?}]}.')
-          return 1
-        }
-        const outcome = importVerdicts(db, verdicts, Date.now())
-        if (outcome.kind === 'rejected') {
-          console.error(`[${outcome.code}] ${outcome.message}`)
-          return 1
-        }
-        const report = auditCoverage(db)
-        const cov = report.coverage === null ? 'n/a' : `${Math.round(report.coverage * 100)}%`
-        console.log(
-          `imported ${outcome.count} verdict(s) — coverage ${cov} (${report.counts.agree} agree, ${report.counts.disagree} disagree, ${report.counts.unaudited} unaudited)`
-        )
-        return report.counts.disagree > 0 ? 1 : 0
-      }
-      if (mode === '--run') {
-        const id = parseAuditor(argv[2])
-        const modelFlag = argv.indexOf('--model')
-        const profileFlag = argv.indexOf('--profile')
-        const model = modelFlag >= 0 ? argv[modelFlag + 1] : undefined
-        const profile = profileFlag >= 0 ? argv[profileFlag + 1] : undefined
-        if (!id || (modelFlag >= 0 && !model) || (profileFlag >= 0 && !profile) || (id === 'claude' && profile !== undefined)) {
-          console.error('Usage: urtext audit --run <claude|codex|traex|omp> [--model <model>] [--profile <profile>]')
-          return 2
-        }
-        const result = runAuditAgent(exportRequest(db), { id, ...(model ? { model } : {}), ...(profile ? { profile } : {}) })
-        if (result.kind === 'rejected') {
-          console.error(`[audit_runner] ${result.message}`)
-          return 2
-        }
-        if (result.verdicts === undefined || result.verdicts.length === 0) {
-          console.log('No decided, current evidence to audit.')
-          return 0
-        }
-        const outcome = importVerdicts(db, result.verdicts, Date.now())
-        if (outcome.kind === 'rejected') {
-          console.error(`[${outcome.code}] ${outcome.message}`)
-          return 2
-        }
-        const report = auditCoverage(db)
-        const cov = report.coverage === null ? 'n/a' : `${Math.round(report.coverage * 100)}%`
-        console.log(`imported ${outcome.count} verdict(s) — coverage ${cov} (${report.counts.agree} agree, ${report.counts.disagree} disagree, ${report.counts.unaudited} unaudited)`)
-        console.error(`D3 remains operator responsibility: selected auditor ${id}${model ? `:${model}` : ''}${profile ? `@${profile}` : ''}; ensure it differs from the implementation preset.`)
-        return report.counts.disagree > 0 ? 1 : 0
-      }
-      console.error('Usage: urtext audit --export | --import <file> | --run <claude|codex|traex|omp> [--model <model>] [--profile <profile>]')
-      return 1
-    }
+    if (command === 'distill') return runDistillCommand(argv, workspaceRoot)
+    if (command === 'audit') return runAuditCommand(argv, db, workspaceRoot)
 
     if (command === 'gate') {
       const scanReport = scanWorkspace(db, workspaceRoot)
@@ -411,8 +283,15 @@ export const run = (argv: string[]): number => {
 
     if (command === 'status') {
       const wipFlag = argv.indexOf('--wip-limit')
-      const wipLimit = wipFlag >= 0 ? Number(argv[wipFlag + 1]) : undefined
+      const wipRaw = wipFlag >= 0 ? argv[wipFlag + 1] : undefined
+      const wipLimit = wipFlag >= 0 ? Number(wipRaw) : undefined
       if (wipLimit !== undefined && (!Number.isInteger(wipLimit) || wipLimit < 1)) {
+        // Name the offending value: `--wip-limit 0` is a plausible way to mean
+        // "no limit", and bare usage leaves the reader re-reading their own
+        // command for a syntax error that is not there.
+        console.error(
+          `--wip-limit must be a positive integer, got ${wipRaw === undefined ? 'nothing' : JSON.stringify(wipRaw)}`
+        )
         console.error('Usage: urtext status [--json] [--wip-limit <n>]')
         return 1
       }
@@ -646,7 +525,7 @@ export const run = (argv: string[]): number => {
         return 1
       }
       console.log(
-        `mapped ${clause.specPath}#${clause.clauseId} → ${range.filePath}:${range.lineStart}-${range.lineEnd} @ ${outcome.commitSha.slice(0, 7)}`
+        `mapped ${clause.specPath}#${clause.clauseId} → ${range.filePath}:${outcome.lineStart}-${outcome.lineEnd} @ ${outcome.commitSha.slice(0, 7)}${snappedNote(range, outcome)}`
       )
       return 0
     }
@@ -664,7 +543,7 @@ export const run = (argv: string[]): number => {
         return 1
       }
       console.log(
-        `acked ${range.filePath}:${range.lineStart}-${range.lineEnd} @ ${outcome.commitSha.slice(0, 7)} — ${note}`
+        `acked ${range.filePath}:${outcome.lineStart}-${outcome.lineEnd} @ ${outcome.commitSha.slice(0, 7)}${snappedNote(range, outcome)} — ${note}`
       )
       return 0
     }
@@ -701,18 +580,33 @@ export const run = (argv: string[]): number => {
       scanWorkspace(db, workspaceRoot)
       if (clause !== null) {
         const { specPath, clauseId } = clause
+        // Fail closed on a name nothing declares: "nothing depends on it" is
+        // also the true answer for a real leaf clause, so a typo would read as
+        // a clean result. Mirrors the FR branch below.
+        if (!isLiveClause(db, { specPath, clauseId })) {
+          console.error(
+            `No live clause ${specPath}#${clauseId} — undeclared, tombstoned, or the spec path is wrong.`
+          )
+          return 1
+        }
         const report = impact(db, { specPath, clauseId })
         if (report.affectedClauses.length === 0 && report.affectedTasks.length === 0) {
           console.log(`No clause refs ${specPath}#${clauseId} and no task cites it.`)
           return 0
         }
-        if (report.affectedClauses.length > 0) {
+        // Both headings always print: "none" is a finding, and an omitted
+        // section reads as "this view does not report that".
+        if (report.affectedClauses.length === 0) {
+          console.log('Affected clauses (reverse closure): none')
+        } else {
           console.log('Affected clauses (reverse closure):')
           for (const clause of report.affectedClauses) {
             console.log(`  ${clause.specPath}#${clause.clauseId}`)
           }
         }
-        if (report.affectedTasks.length > 0) {
+        if (report.affectedTasks.length === 0) {
+          console.log('Affected tasks: none')
+        } else {
           console.log('Affected tasks:')
           for (const task of report.affectedTasks) {
             console.log(`  ${task.specPath} ${task.fileId} ${task.title} (cites ${task.clauseId})`)
@@ -741,7 +635,9 @@ export const run = (argv: string[]): number => {
           console.log(`  [${direct.has(key) ? 'direct' : 'transitive'}] ${key}`)
         }
       }
-      if (outcome.report.affectedTasks.length > 0) {
+      if (outcome.report.affectedTasks.length === 0) {
+        console.log('Affected tasks: none')
+      } else {
         console.log('Affected tasks:')
         for (const task of outcome.report.affectedTasks) {
           console.log(`  ${task.specPath} ${task.fileId} ${task.title} (cites ${task.clauseId})`)
@@ -750,254 +646,7 @@ export const run = (argv: string[]): number => {
       return 0
     }
 
-    const report = scanWorkspace(db, workspaceRoot)
-    const jsonMode = command === 'check' && argv.includes('--json')
-    if (report.units.length === 0) {
-      if (jsonMode) {
-        console.log(
-          JSON.stringify(
-            { schema: 'urtext.check/1', failures: 0, building: [], linkErrors: [], decisionErrors: [], decisionWarnings: [], contractErrors: [], stale: report.stale, clauselessUnits: [], unmapped: [] },
-            null,
-            2
-          )
-        )
-        return 0
-      }
-      console.log('No feature units found under specs/.')
-      return 0
-    }
-
-    let buildingCount = 0
-    const building: {
-      specPath: string
-      revision: number
-      errors: { line: number; code: string; message: string }[]
-    }[] = []
-    for (const { specPath, outcome } of report.outcomes) {
-      if (outcome.kind === 'unchanged') {
-        if (outcome.status === 'building') {
-          // Fail-closed: an unchanged file whose latest revision never became
-          // ready is still a validation failure (scanner re-parses, so the
-          // original errors are reported on every check/verify).
-          buildingCount++
-          const errors = (outcome.errors ?? []).map((error) => ({
-            line: error.line + 1,
-            code: error.code,
-            message: error.message,
-          }))
-          building.push({ specPath, revision: outcome.revision, errors })
-          if (!jsonMode) {
-            console.log(`  ✗ ${specPath} (rev ${outcome.revision}, building, unchanged)`)
-            for (const error of errors) {
-              console.log(`      line ${error.line}: [${error.code}] ${error.message}`)
-            }
-          }
-        } else if (!jsonMode) {
-          console.log(`  = ${specPath} (rev ${outcome.revision}, unchanged)`)
-        }
-        continue
-      }
-      if (outcome.kind === 'tombstoned') {
-        if (!jsonMode) console.log(`  - ${specPath} (rev ${outcome.revision}, tombstoned)`)
-        continue
-      }
-      const marker = outcome.status === 'ready' ? '✓' : '✗'
-      if (!jsonMode) console.log(`  ${marker} ${specPath} (rev ${outcome.revision}, ${outcome.status})`)
-      if (outcome.status === 'building') {
-        buildingCount++
-        building.push({
-          specPath,
-          revision: outcome.revision,
-          errors: outcome.errors.map((error) => ({
-            line: error.line + 1,
-            code: error.code,
-            message: error.message,
-          })),
-        })
-        if (!jsonMode) {
-          for (const error of outcome.errors) {
-            console.log(`      line ${error.line + 1}: [${error.code}] ${error.message}`)
-          }
-        }
-      }
-    }
-
-    const contractLoad = loadContracts(workspaceRoot)
-    if (!jsonMode) {
-      for (const error of report.linkErrors) {
-        console.log(
-          `  ✗ ${error.specPath} line ${error.line + 1}: [${error.code}] ${error.message}`
-        )
-      }
-      for (const error of report.decisionErrors) {
-        console.log(
-          `  ✗ ${error.specPath} line ${error.line + 1}: [${error.code}] ${error.message}`
-        )
-      }
-      for (const warning of report.decisionWarnings) {
-        console.log(
-          `  ~ ${warning.specPath} line ${warning.line + 1}: [${warning.code}] ${warning.message}`
-        )
-      }
-      for (const error of contractLoad.errors) {
-        console.log(
-          `  ✗ ${error.contractPath} line ${error.line + 1}: [${error.code}] ${error.message}`
-        )
-      }
-      if (report.stale.staleClauses.length > 0) {
-        const list = report.stale.staleClauses
-          .map((clause) => `${clause.specPath}#${clause.clauseId}`)
-          .join(', ')
-        console.log(
-          `  ~ stale: ${list} (${report.stale.invalidatedEvidence} evidence row(s) invalidated)`
-        )
-      }
-      if (report.clauselessUnits.length > 0) {
-        console.log(
-          `  ⚠ no executable clause: ${report.clauselessUnits.join(', ')} — requirements/prose are valid, but this feature has no executable lock (add a \`## C<n> … <!-- oracle:… req:FR<n> -->\` clause)`
-        )
-      }
-    }
-
-    let failures = buildingCount + report.linkErrors.length + report.decisionErrors.length + contractLoad.errors.length
-
-    // check --diff: unmapped working-tree changes are a validation failure
-    // (VISION P3 — source-of-truth flip is enforced, not prompt-disciplined).
-    let unmappedHunks: { filePath: string; lineStart: number; lineEnd: number; matchedInterfaces: string[] }[] = []
-    if (command === 'check' && argv.includes('--diff')) {
-      const unmappedReport = detectUnmapped(db, workspaceRoot)
-      if ('error' in unmappedReport) {
-        if (jsonMode) {
-          console.log(JSON.stringify({ schema: 'urtext.check/1', error: unmappedReport.error }, null, 2))
-          return 1
-        }
-        console.error(`\n${unmappedReport.error}`)
-        return 1
-      }
-      unmappedHunks = classifyUnmapped(
-        unmappedReport.unmapped.map((hunk) => ({ ...hunk, file: hunk.filePath })),
-        contractLoad.contracts
-      ).map(({ file: _file, ...hunk }) => hunk)
-      if (!jsonMode) {
-        for (const hunk of unmappedHunks) {
-          const touches =
-            hunk.matchedInterfaces.length > 0
-              ? ` — touches ${hunk.matchedInterfaces.join(', ')}`
-              : ''
-          console.log(
-            `  ⚠ unmapped ${hunk.filePath}:${hunk.lineStart}-${hunk.lineEnd}${touches} — map to a clause, ack, or write back to spec`
-          )
-        }
-      }
-      failures += unmappedHunks.length
-    }
-
-    if (jsonMode) {
-      console.log(
-        JSON.stringify(
-          {
-            schema: 'urtext.check/1',
-            failures,
-            building,
-            linkErrors: report.linkErrors.map((error) => ({
-              specPath: error.specPath,
-              clauseId: error.clauseId,
-              line: error.line + 1,
-              code: error.code,
-              message: error.message,
-              ...(error.target !== undefined ? { target: error.target } : {}),
-            })),
-            decisionErrors: report.decisionErrors.map((error) => ({
-              specPath: error.specPath,
-              clauseId: error.clauseId,
-              line: error.line + 1,
-              code: error.code,
-              message: error.message,
-              ...(error.target !== undefined ? { target: error.target } : {}),
-            })),
-            decisionWarnings: report.decisionWarnings.map((warning) => ({
-              specPath: warning.specPath,
-              clauseId: warning.clauseId,
-              line: warning.line + 1,
-              code: warning.code,
-              message: warning.message,
-              target: warning.target,
-              replacement: warning.replacement,
-            })),
-            contractErrors: contractLoad.errors.map((error) => ({
-              contractPath: error.contractPath,
-              line: error.line + 1,
-              code: error.code,
-              message: error.message,
-            })),
-            stale: report.stale,
-            clauselessUnits: report.clauselessUnits,
-            unmapped: unmappedHunks,
-          },
-          null,
-          2
-        )
-      )
-      return failures > 0 ? 1 : 0
-    }
-
-    if (command !== 'index' && failures > 0) {
-      console.error(`\n${failures} validation failure(s).`)
-      return 1
-    }
-    if (command !== 'verify') return 0
-
-    // verify: run every clause oracle (or a single targeted clause) against
-    // the latest ready revisions.
-    const verifyTarget = argv[1]
-    const only = parseClauseTarget(verifyTarget)
-    if (verifyTarget !== undefined && !verifyTarget.startsWith('--') && !only) {
-      console.error('Usage: urtext verify [<spec-path>#<clause-id>]')
-      return 1
-    }
-    const verifyStartedAt = Date.now()
-    const verifyReport = verifyWorkspace(db, workspaceRoot, only ?? undefined, {
-      incremental: argv.includes('--incremental'),
-    })
-    if (verifyReport.verdicts.length === 0) {
-      if (only) {
-        console.error(`\nNo ready clause matches ${only.specPath}#${only.clauseId}.`)
-        return 1
-      }
-      console.log('\nNo clauses to verify.')
-      return 0
-    }
-    console.log('')
-    for (const verdict of verifyReport.verdicts) {
-      const marker =
-        verdict.verdict === 'pass' ? '✓' : verdict.verdict === 'pending' ? '?' : '✗'
-      const risk = verdict.risk === 'high' ? ' [high]' : ''
-      const seconds = (verdict.durationMs / 1000).toFixed(verdict.durationMs < 10_000 ? 1 : 0)
-      const reused = verdict.source === 'reused' ? ', reused' : ''
-      console.log(
-        `  ${marker} ${verdict.clauseId} ${verdict.title}${risk} (${verdict.oracleKind}, ${verdict.verdict}, ${seconds}s${reused})`
-      )
-      if (verdict.verdict === 'fail') {
-        for (const line of verdict.output.split('\n').slice(0, 6)) {
-          console.log(`      ${line}`)
-        }
-      }
-    }
-    const { counts, passRate, manualShare } = verifyReport
-    const rate = passRate === null ? 'n/a' : `${Math.round(passRate * 100)}%`
-    const manual = manualShare === null ? 'n/a' : `${Math.round(manualShare * 100)}%`
-    // Wall time is printed separately from per-clause durations: batched
-    // oracles ran concurrently, so the per-clause column deliberately does
-    // NOT sum to the elapsed time.
-    const elapsed = ((Date.now() - verifyStartedAt) / 1000).toFixed(1)
-    const reuse = verifyReport.reusedCount > 0 ? `, ${verifyReport.reusedCount} reused` : ''
-    console.log(
-      `\n${counts.pass} pass, ${counts.fail} fail, ${counts.pending} pending${reuse} — pass rate ${rate}, manual share ${manual} (${elapsed}s)`
-    )
-    if (manualShare !== null && manualShare > 0.5) {
-      console.log('warning: manual oracle share exceeds 50% — the load-bearing assumption is failing (VISION P9)')
-    }
-    return counts.fail > 0 ? 1 : 0
+    return runIndexCheckVerify(command, argv, db, workspaceRoot)
   } finally {
     db.close()
   }
@@ -1007,6 +656,7 @@ export const run = (argv: string[]): number => {
  * outside the synchronous `run` (which closes the db in a finally). */
 const runUi = async (argv: string[]): Promise<number> => {
   const root = process.cwd()
+  if (rejectUnknownFlags('ui', argv, ['--port', '--no-open'])) return 1
   const portFlag = argv.indexOf('--port')
   const port = portFlag >= 0 ? Number(argv[portFlag + 1]) : undefined
   if (port !== undefined && !Number.isInteger(port)) {
@@ -1040,10 +690,45 @@ const isMain = (): boolean => {
   }
 }
 
-if (isMain()) {
-  if (process.argv[2] === 'ui') {
-    runUi(process.argv.slice(3)).then((code) => process.exit(code))
+/**
+ * The CLI's error boundary. Both servers already guarantee "respond, never
+ * crash"; a stack trace is not a user-facing error message here either.
+ * Exit 1 — a crash is a failure, not a verdict.
+ */
+const fatal = (error: unknown): never => {
+  const message = error instanceof Error ? error.message : String(error)
+  // A misconfigured environment is the user's to fix and the stack trace says
+  // nothing they can act on; only genuine internal faults offer one.
+  if (error instanceof ConfigError) {
+    console.error(`[invalid_env] ${message}`)
+    process.exit(1)
+  }
+  console.error(`[internal_error] ${message}`)
+  if (process.env.URTEXT_DEBUG && error instanceof Error && error.stack) {
+    console.error(error.stack)
   } else {
-    process.exit(run(process.argv.slice(2)))
+    console.error('Set URTEXT_DEBUG=1 for the stack trace.')
+  }
+  process.exit(1)
+}
+
+if (isMain()) {
+  const flowsRun =
+    process.argv[2] === 'distill' &&
+    process.argv[3] === 'snapshot' &&
+    process.argv[4] === 'flows' &&
+    process.argv[5] === 'run'
+  if (process.argv[2] === 'ui') {
+    runUi(process.argv.slice(3)).then((code) => process.exit(code), fatal)
+  } else if (process.argv[2] === 'sandbox') {
+    runSandboxCli(process.argv.slice(3)).then((code) => process.exit(code), fatal)
+  } else if (flowsRun) {
+    runFlowsCli(process.argv.slice(6)).then((code) => process.exit(code), fatal)
+  } else {
+    try {
+      process.exit(run(process.argv.slice(2)))
+    } catch (error) {
+      fatal(error)
+    }
   }
 }

@@ -240,10 +240,10 @@ describe('C028 dedicated high-risk UI projection oracle', () => {
       'invalidationSource'
     )
     expect(sourcedHtml).toContain(
-      `${frSource}</code> 文本变更 → <code>specs/x/spec.md#C001</code> 证据作废 → 重跑 <code>urtext verify</code> 前不放行`
+      `a text change in <code>${frSource}</code> voided the evidence for <code>specs/x/spec.md#C001</code> → blocked until <code>urtext verify</code> runs again`
     )
     expect(sourcedHtml).toContain(
-      '上游变更 → <code>specs/x/spec.md#C003</code> 证据作废 → 重跑 <code>urtext verify</code> 前不放行'
+      'an upstream change voided the evidence for <code>specs/x/spec.md#C003</code> → blocked until <code>urtext verify</code> runs again'
     )
     expect(runStatus(root).exit).toBe(1)
 
@@ -264,7 +264,7 @@ describe('C028 dedicated high-risk UI projection oracle', () => {
       invalidationSource: clauseSource,
     })
     expect(renderConsole(clauseSourced, 'agent')).toContain(
-      `<code>${clauseSource}</code> 文本变更 → <code>specs/x/spec.md#C002</code> 证据作废 → 重跑 <code>urtext verify</code> 前不放行`
+      `a text change in <code>${clauseSource}</code> voided the evidence for <code>specs/x/spec.md#C002</code> → blocked until <code>urtext verify</code> runs again`
     )
   })
   test('C028 P2 positions feature health after alerts, denies stale and dirty false-green completion, and leaves uncovered intent outside the queue', () => {
@@ -304,11 +304,11 @@ describe('C028 dedicated high-risk UI projection oracle', () => {
     expect(staleHtml.indexOf('data-banner="unmapped"')).toBeLessThan(staleHtml.indexOf('id="feature-health"'))
     expect(staleHtml.indexOf('id="feature-health"')).toBeLessThan(staleHtml.indexOf('id="your-queue-rows"'))
     expect(staleHealth).toContain('<li data-feature="x"><a href="/specs">x</a>')
-    expect(staleHealth).toContain('证据 <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
-    expect(staleHealth).toContain('元审计 <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
-    expect(staleHealth).toContain('高危已批准 <span data-tone="warn" data-state="health-incomplete">⚠ 0/1</span>')
-    expect(staleHealth).toContain('未覆盖意图 <span data-tone="warn" data-state="health-uncovered">⚠ 1</span>')
-    expect(staleHtml).toContain('只读投影：不进入队列、WIP 或退出码。')
+    expect(staleHealth).toContain('evidence <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
+    expect(staleHealth).toContain('meta-audit <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
+    expect(staleHealth).toContain('high-risk approved <span data-tone="warn" data-state="health-incomplete">⚠ 0/1</span>')
+    expect(staleHealth).toContain('uncovered intent <span data-tone="warn" data-state="health-uncovered">⚠ 1</span>')
+    expect(staleHtml).toContain('Read-only projection: it does not touch the queue, the wip limit, or the exit code.')
 
     const dirtyHtml = renderConsole({
       ...base,
@@ -316,9 +316,9 @@ describe('C028 dedicated high-risk UI projection oracle', () => {
       clauses: [{ ...base.clauses[0]!, stale: false }],
     })
     const dirtyHealth = fragment(dirtyHtml, '<section id="feature-health-section"', '</section>')
-    expect(dirtyHealth).toContain('证据 <span data-tone="ok" data-state="health-complete">✓ 1/1</span>')
-    expect(dirtyHealth).toContain('元审计 <span data-tone="ok" data-state="health-complete">✓ 1/1</span>')
-    expect(dirtyHealth).toContain('高危已批准 <span data-tone="warn" data-state="health-incomplete">⚠ 0/1</span>')
+    expect(dirtyHealth).toContain('evidence <span data-tone="ok" data-state="health-complete">✓ 1/1</span>')
+    expect(dirtyHealth).toContain('meta-audit <span data-tone="ok" data-state="health-complete">✓ 1/1</span>')
+    expect(dirtyHealth).toContain('high-risk approved <span data-tone="warn" data-state="health-incomplete">⚠ 0/1</span>')
 
     const { db, root } = createWorkspace('## FR001 uncovered intent')
     const before = buildUiSnapshot(db, root).status
@@ -565,7 +565,7 @@ describe('C028 dedicated high-risk UI projection oracle', () => {
     const snapshot = buildUiSnapshot(db, root)
     const head = snapshot.head
     if (head === null) throw new Error('expected git HEAD')
-    const expected = `本次批准绑定 HEAD ${head.slice(0, 7)}；代码再动自动失效，需重审。`
+    const expected = `This approval is bound to HEAD ${head.slice(0, 7)}; any further code change voids it and needs a fresh review.`
     const queue = renderConsole(snapshot)
     const detail = renderBrief(db, root, 'C002')
     const decisionForm = fragment(queue, '<form class="decide-form"', '</form>')

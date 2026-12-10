@@ -144,12 +144,22 @@ const clauseMeta = (db: Database): Map<string, ClauseMetaRow> => {
   return map
 }
 
+export const AUDIT_PROTOCOL = 'urtext-meta-audit/v0'
+
+/**
+ * Must describe exactly what `normalizeVerdicts` accepts — an auditor that
+ * follows this literally has to produce an importable file, envelope and all.
+ */
 const AUDIT_INSTRUCTION =
   'For each item, judge whether the recorded evidence actually covers the ' +
   'clause’s meaning (oracle strong enough, no test cheating or diff-scope ' +
-  'evasion). Reply per evidenceId with verdict "agree" or "disagree" and a ' +
-  'note. Do NOT re-run the implementation. Run under a preset different from ' +
-  'the implementer (DECISIONS D3).'
+  'evasion). Do NOT re-run the implementation. Run under a preset different ' +
+  'from the implementer (DECISIONS D3). Reply with exactly this JSON, one ' +
+  'entry per item, and nothing else: ' +
+  `{"protocol":"${AUDIT_PROTOCOL}","verdicts":[{"evidenceId":<the item’s ` +
+  'evidenceId, a number>,"auditor":"<your preset id: claude|codex|traex|omp>",' +
+  '"verdict":"agree"|"disagree","note":"<one sentence>"}]}. ' +
+  'evidenceId and auditor are mandatory on every verdict.'
 
 /**
  * Build the audit package: every live clause whose latest evidence is a
@@ -177,7 +187,7 @@ export const exportRequest = (db: Database): AuditRequest => {
       output: row.output,
     })
   }
-  return { protocol: 'urtext-meta-audit/v0', instruction: AUDIT_INSTRUCTION, items }
+  return { protocol: AUDIT_PROTOCOL, instruction: AUDIT_INSTRUCTION, items }
 }
 
 /** Ingest external audit verdicts, each bound to the evidence row it read. */

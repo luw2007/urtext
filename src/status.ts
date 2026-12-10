@@ -29,6 +29,7 @@ export type StatusLane = 'agent' | 'human'
 
 export type StatusReason =
   | 'missing_evidence'
+  | 'evidence_superseded'
   | 'evidence_failing'
   | 'stale'
   | 'unaudited'
@@ -40,7 +41,7 @@ export type StatusReason =
   | 'manual_undecided'
   | 'unmapped'
 
-const AGENT_ORDER: StatusReason[] = ['missing_evidence', 'evidence_failing', 'stale', 'unaudited']
+const AGENT_ORDER: StatusReason[] = ['missing_evidence', 'evidence_superseded', 'evidence_failing', 'stale', 'unaudited']
 const HUMAN_ORDER: StatusReason[] = [
   'audit_disagreement',
   'review_rejected',
@@ -128,9 +129,13 @@ export const DEFAULT_WIP_LIMIT = 10
 
 const NEXT_HINT: Record<StatusReason, string> = {
   missing_evidence: 'run `urtext verify`',
+  // Deliberately silent about WHICH clause moved the file: evidence is keyed to
+  // the file revision, so an edit to this clause or to any sibling supersedes
+  // it identically, and naming the wrong one would send the reader hunting.
+  evidence_superseded: 'the spec file moved to a newer revision — re-run `urtext verify`',
   evidence_failing: 'fix the implementation, then `urtext verify`',
   stale: 'upstream changed — re-run `urtext verify`',
-  unaudited: '`urtext audit --run <claude|codex|omp>` | `urtext audit --export` → different-preset audit → `urtext audit --import`',
+  unaudited: '`urtext audit --run <claude|codex|traex|omp>` | `urtext audit --export` → different-preset audit → `urtext audit --import`',
   audit_disagreement: 'resolve the meta-audit disagreement (D3): fix the oracle or re-audit',
   review_rejected: 'address the rejection, then `urtext brief` + `urtext review --approve --brief <hash>`',
   worktree_dirty: 'uncommitted edits ride a clean-tree approval — commit (HEAD moves, re-review) or revert',
@@ -148,7 +153,8 @@ const clauseReasons = (
 ): Set<StatusReason> => {
   const reasons = new Set<StatusReason>()
   const isManual = decision.decisionVerdict !== 'n/a'
-  if (decision.evidenceVerdict === 'missing') reasons.add('missing_evidence')
+  if (decision.supersededFrom !== undefined) reasons.add('evidence_superseded')
+  else if (decision.evidenceVerdict === 'missing') reasons.add('missing_evidence')
   else if (decision.evidenceVerdict === 'fail') reasons.add('evidence_failing')
   else if (decision.evidenceVerdict === 'pending' && isManual) {
     if (decision.decisionVerdict === 'fail') reasons.add('manual_failed')

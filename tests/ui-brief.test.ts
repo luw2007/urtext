@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'vitest'
 
 import type { BriefMapping } from '../src/brief.js'
-import { BRIEF_SCRIPT } from '../src/ui/brief-script.js'
+import { briefScript } from '../src/ui/brief-script.js'
 import type { BriefPageInput, SpecImpactView } from '../src/ui/contracts.js'
 import { DEFAULT_UI_RENDER_CONFIG } from '../src/ui/contracts.js'
 import { renderBriefErrorPage, renderBriefPage } from '../src/ui/render-brief.js'
+import { uiStrings } from '../src/ui/strings.js'
+
+const EN_BRIEF_SCRIPT = briefScript(uiStrings('en'))
 
 const baseView = (overrides: Partial<SpecImpactView> = {}): SpecImpactView => ({
   schema: 'urtext.spec-impact/1',
@@ -73,7 +76,7 @@ describe('renderBriefPage: shell, landmarks, single h1', () => {
   test('exactly one h1, html lang set, no inline handlers or external resources', () => {
     const html = renderBriefPage(baseInput())
     expect(html.match(/<h1[ >]/g)?.length).toBe(1)
-    expect(html).toContain('<html lang="zh-CN">')
+    expect(html).toContain('<html lang="en">')
     expect(html).not.toMatch(/\son[a-z]+=/i)
     expect(html).not.toContain('http://')
     expect(html).not.toContain('https://')
@@ -106,12 +109,12 @@ describe('renderBriefPage: header, nav, oracle metadata', () => {
 
   test('nav renders console/all-specs/refresh and disabled prev/next when absent', () => {
     const html = renderBriefPage(baseInput())
-    expect(html).toContain('<nav aria-label="页面导航">')
+    expect(html).toContain('<nav data-nav="page" aria-label="Page navigation">')
     expect(html).toContain('← console')
-    expect(html).toContain('查看全部 Specs')
+    expect(html).toContain('All Specs')
     expect(html).toContain('/brief?spec=specs%2Fx%2Fspec.md&amp;clause=C001')
-    expect(html).toContain('<span aria-disabled="true">← 上一条</span>')
-    expect(html).toContain('<span aria-disabled="true">下一条 →</span>')
+    expect(html).toContain('<span aria-disabled="true">← Previous</span>')
+    expect(html).toContain('<span aria-disabled="true">Next →</span>')
   })
 
   test('nav links prev/next with rel attributes when present', () => {
@@ -157,7 +160,7 @@ describe('renderBriefPage: evidence, mapping, dependency states', () => {
 
   test('empty dependents show the empty state, non-empty show stale/current classes', () => {
     const empty = renderBriefPage(baseInput())
-    expect(empty).toContain('无下游依赖')
+    expect(empty).toContain('no downstream dependents')
 
     const withDeps = renderBriefPage(
       baseInput({
@@ -213,7 +216,7 @@ describe('renderBriefPage: escaped mapping diffs, ASCII line classes, +/- counts
   test('empty mapping diff renders blame-diff-empty with the exact copy', () => {
     const html = renderBriefPage(baseInput({ view: baseView({ mappings: [mapping({ diff: null })] }) }))
     expect(html).toContain('data-section="blame-diff-empty"')
-    expect(html).toContain('映射范围自记录基线以来无代码变化')
+    expect(html).toContain('no code change in the mapped range since the recorded baseline')
   })
 
   test('mapping diff error renders blame-diff-error with the escaped message', () => {
@@ -266,7 +269,7 @@ describe('renderBriefPage: escaped mapping diffs, ASCII line classes, +/- counts
     const config = { diffOpenMaxLines: 80, diffDisplayMaxLines: 3 }
     const html = renderBriefPage(baseInput({ config, view: baseView({ mappings: [mapping({ diff })] }) }))
     expect(html).toContain('data-state="diff-truncated"')
-    expect(html).toContain('仅显示前 3 行')
+    expect(html).toContain('showing the first 3 lines')
     expect(html).not.toContain('line4')
   })
 })
@@ -274,7 +277,7 @@ describe('renderBriefPage: escaped mapping diffs, ASCII line classes, +/- counts
 describe('renderBriefPage: raw brief disclosure and review/explain form', () => {
   test('raw brief text is escaped inside a details/summary disclosure', () => {
     const html = renderBriefPage(baseInput({ text: '<script>alert(1)</script>' }))
-    expect(html).toContain('<details aria-labelledby="raw-brief-title"><summary id="raw-brief-title">原始裁决简报</summary>')
+    expect(html).toContain('<details aria-labelledby="raw-brief-title"><summary id="raw-brief-title">Raw decision brief</summary>')
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
   })
 
@@ -282,7 +285,7 @@ describe('renderBriefPage: raw brief disclosure and review/explain form', () => 
     const html = renderBriefPage(baseInput({ reviewable: false }))
     expect(html).not.toContain('id="review-form"')
     expect(html).toContain('id="explain-btn"')
-    expect(html).toContain(`<script>${BRIEF_SCRIPT}</script>`)
+    expect(html).toContain(`<script>${EN_BRIEF_SCRIPT}</script>`)
   })
 
   test('reviewable=true renders the review form, explain controls, and the delegated script', () => {
@@ -301,12 +304,12 @@ describe('renderBriefPage: raw brief disclosure and review/explain form', () => 
     expect(html).toContain('data-v="reject"')
     expect(html).toContain('id="review-msg" aria-live="polite"')
     expect(html).toContain('data-state="approval-semantics"')
-    expect(html).toContain('本次批准绑定 HEAD abc1234；代码再动自动失效，需重审。')
+    expect(html).toContain('This approval is bound to HEAD abc1234; any further code change voids it and needs a fresh review.')
     expect(html).toContain('id="explain-auditor"')
     expect(html).toContain('id="explain-model"')
     expect(html).toContain('id="explain-btn"')
     expect(html).toContain('id="explain-out" aria-live="polite"')
-    expect(html).toContain(`<script>${BRIEF_SCRIPT}</script>`)
+    expect(html).toContain(`<script>${EN_BRIEF_SCRIPT}</script>`)
     expect(html).toContain('src/impl.ts')
   })
 
@@ -363,21 +366,21 @@ describe('C028 detail projections', () => {
   test('places exact static approval semantics beside real review controls only', () => {
     const reviewable = renderBriefPage(baseInput({ reviewable: true, view: baseView({ risk: 'high', head: 'abcdef012345' }) }))
     const nonReviewable = renderBriefPage(baseInput({ reviewable: false }))
-    expect(reviewable).toContain('本次批准绑定 HEAD abcdef0；代码再动自动失效，需重审。')
+    expect(reviewable).toContain('This approval is bound to HEAD abcdef0; any further code change voids it and needs a fresh review.')
     expect(nonReviewable).not.toContain('data-state="approval-semantics"')
   })
 })
 
-describe('BRIEF_SCRIPT: no prompt/alert, delegated form handling', () => {
+describe('EN_BRIEF_SCRIPT: no prompt/alert, delegated form handling', () => {
   test('script never calls prompt() or alert()', () => {
-    expect(BRIEF_SCRIPT).not.toContain('prompt(')
-    expect(BRIEF_SCRIPT).not.toContain('alert(')
+    expect(EN_BRIEF_SCRIPT).not.toContain('prompt(')
+    expect(EN_BRIEF_SCRIPT).not.toContain('alert(')
   })
 
   test('script reads csrf from the meta tag and posts to /api/review and /api/explain', () => {
-    expect(BRIEF_SCRIPT).toContain('meta[name="csrf-token"]')
-    expect(BRIEF_SCRIPT).toContain('/api/review')
-    expect(BRIEF_SCRIPT).toContain('/api/explain')
+    expect(EN_BRIEF_SCRIPT).toContain('meta[name="csrf-token"]')
+    expect(EN_BRIEF_SCRIPT).toContain('/api/review')
+    expect(EN_BRIEF_SCRIPT).toContain('/api/explain')
   })
 })
 
@@ -387,8 +390,8 @@ describe('renderBriefErrorPage: fail-closed shell', () => {
     const bodyStart = html.indexOf('<body>')
     const skipIndex = html.indexOf('<a class="skip" href="#main">')
     expect(skipIndex).toBeGreaterThan(bodyStart)
-    expect(html).toContain('<h1 id="error-title">无法生成裁决简报</h1>')
-    expect(html).toContain('<nav aria-label="页面导航">')
+    expect(html).toContain('<h1 id="error-title">Cannot build a decision brief</h1>')
+    expect(html).toContain('<nav data-nav="page" aria-label="Page navigation">')
     expect(html).toContain('<p role="alert" data-state="error">[unknown_clause] no such clause</p>')
     expect(html.match(/<h1[ >]/g)?.length).toBe(1)
     expect(html).not.toContain('data-state="risk-')

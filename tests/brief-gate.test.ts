@@ -173,7 +173,8 @@ describe('C018 decide hardening (high-risk manual only)', () => {
       { key: 'specs/x/spec.md#C002', verdict: 'pass', note: 'x' },
       'alice'
     )
-    expect(result.status).toBe(400)
+    // 409: the guard refuses a well-formed request, it is not a malformed one.
+    expect(result.status).toBe(409)
   })
 })
 

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process'
 
+import { positiveIntEnv } from './env.js'
 import type { AuditRequest, AuditVerdictInput } from './audit.js'
 
 export const AUDITORS = ['claude', 'codex', 'traex', 'omp'] as const
@@ -15,11 +16,8 @@ export interface AgentTransportDeps {
 
 /** Audit runs invoke an external agent CLI end-to-end; large batches on slow
  * models are minutes-long. Default 60 min; override with URTEXT_AUDIT_TIMEOUT_MS. */
-export const auditTimeoutMs = (): number => {
-  const raw = process.env.URTEXT_AUDIT_TIMEOUT_MS
-  const parsed = raw ? Number(raw) : NaN
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 3_600_000
-}
+export const auditTimeoutMs = (): number =>
+  positiveIntEnv('URTEXT_AUDIT_TIMEOUT_MS', 3_600_000)
 
 export interface AuditorOptions {
   id: AuditorId
@@ -167,10 +165,14 @@ export const runAuditAgent = (
   spawn: Spawn = spawnSync
 ): AuditRunnerResult => {
   if (request.items.length === 0) return { kind: 'completed', verdicts: [] }
+  // Read the timeout OUTSIDE the try: a bad URTEXT_AUDIT_TIMEOUT_MS is the
+  // operator's environment, not the auditor's output, and the catch below would
+  // report it as unparseable auditor JSON.
+  const timeout = auditTimeoutMs()
   const temp = schemaPath()
   try {
     const { command, args } = commandFor(options, temp.path)
-    const result = spawn(command, args, { input: instruction(request), encoding: 'utf8', timeout: auditTimeoutMs() })
+    const result = spawn(command, args, { input: instruction(request), encoding: 'utf8', timeout })
     if (result.error) {
       const timedOut = 'code' in result.error && result.error.code === 'ETIMEDOUT'
       return {
@@ -197,6 +199,7 @@ export const runAuditAgentAsync = async (
   spawnAsync: AsyncSpawn = spawn
 ): Promise<AuditRunnerResult> => {
   if (request.items.length === 0) return { kind: 'completed', verdicts: [] }
+  const timeout = auditTimeoutMs()
   const temp = schemaPath()
   try {
     const { command, args } = commandFor(options, temp.path)
@@ -207,7 +210,7 @@ export const runAuditAgentAsync = async (
       const finish = (result: { stdout: string; error?: Error }) => {
         if (!settled) { settled = true; resolve(result) }
       }
-      const timer = setTimeout(() => { child.kill(); finish({ stdout, error: new Error('ETIMEDOUT') }) }, auditTimeoutMs())
+      const timer = setTimeout(() => { child.kill(); finish({ stdout, error: new Error('ETIMEDOUT') }) }, timeout)
       child.stdout.on('data', (chunk: Buffer) => { stdout += chunk })
       child.on('error', (error) => { clearTimeout(timer); finish({ stdout, error }) })
       child.on('close', (code) => { clearTimeout(timer); finish(code === 0 ? { stdout } : { stdout, error: new Error(`auditor exited ${code ?? 'by signal'}`) }) })
@@ -260,6 +263,7 @@ const textCommandFor = (
  * text output. Fail-closed: missing client / non-zero / timeout → rejected. */
 export const runAgentText = async (prompt: string, options: AuditorOptions, spawnAsync: AsyncSpawn = spawn): Promise<AgentTextResult> => {
   const { command, args, viaStdin } = textCommandFor(options, prompt)
+  const timeout = auditTimeoutMs()
   try {
     const output = await new Promise<{ stdout: string; error?: Error }>((resolve) => {
       const child = spawnAsync(command, args, { stdio: ['pipe', 'pipe', 'ignore'] })
@@ -268,7 +272,7 @@ export const runAgentText = async (prompt: string, options: AuditorOptions, spaw
       const finish = (result: { stdout: string; error?: Error }) => {
         if (!settled) { settled = true; resolve(result) }
       }
-      const timer = setTimeout(() => { child.kill(); finish({ stdout, error: new Error('ETIMEDOUT') }) }, auditTimeoutMs())
+      const timer = setTimeout(() => { child.kill(); finish({ stdout, error: new Error('ETIMEDOUT') }) }, timeout)
       child.stdout.on('data', (chunk: Buffer) => { stdout += chunk })
       child.on('error', (error) => { clearTimeout(timer); finish({ stdout, error }) })
       child.on('close', (code) => { clearTimeout(timer); finish(code === 0 ? { stdout } : { stdout, error: new Error(`agent exited ${code ?? 'by signal'}`) }) })

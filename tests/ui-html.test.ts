@@ -5,7 +5,16 @@ import {
   readUiRenderConfig,
   type UiRenderConfig,
 } from '../src/ui/contracts.js'
-import { briefHref, esc, pageShell, riskBadge, statusChip, type ShellInput } from '../src/ui/html.js'
+import {
+  approvalSemantics,
+  briefHref,
+  esc,
+  pageShell,
+  riskBadge,
+  statusChip,
+  type ShellInput,
+} from '../src/ui/html.js'
+import { uiStrings } from '../src/ui/strings.js'
 import { THEME_CSS } from '../src/ui/theme.js'
 
 // ---------------------------------------------------------------------------
@@ -142,14 +151,22 @@ describe('riskBadge', () => {
 const baseShell: ShellInput = {
   title: 'urtext console',
   header: '<header><h1>H</h1></header>',
-  nav: '<nav aria-label="页面导航">N</nav>',
+  nav: '<nav data-nav="page" aria-label="Page navigation">N</nav>',
   main: '<main id="main">M</main>',
+  strings: uiStrings('en'),
 }
 
 describe('pageShell', () => {
   test('doctype/html/head come before body content', () => {
     const html = pageShell(baseShell)
+    expect(html.startsWith('<!doctype html><html lang="en"><head>')).toBe(true)
+    expect(html).toContain('<a class="skip" href="#main">Skip to main content</a>')
+  })
+
+  test('lang attribute and skip link follow the string table', () => {
+    const html = pageShell({ ...baseShell, strings: uiStrings('zh') })
     expect(html.startsWith('<!doctype html><html lang="zh-CN"><head>')).toBe(true)
+    expect(html).toContain('<a class="skip" href="#main">跳到主内容</a>')
   })
 
   test('the skip link is the first element inside body, before header', () => {
@@ -194,6 +211,18 @@ describe('pageShell', () => {
   test('embeds THEME_CSS verbatim inside a single <style> tag', () => {
     const html = pageShell(baseShell)
     expect(html).toContain(`<style>${THEME_CSS}</style>`)
+  })
+})
+
+describe('approvalSemantics', () => {
+  test('quotes the short HEAD in the selected language and degrades to n/a', () => {
+    expect(approvalSemantics('0123456789abcdef', uiStrings('en'))).toBe(
+      'This approval is bound to HEAD 0123456; any further code change voids it and needs a fresh review.'
+    )
+    expect(approvalSemantics('0123456789abcdef', uiStrings('zh'))).toBe(
+      '本次批准绑定 HEAD 0123456；代码再动自动失效，需重审。'
+    )
+    expect(approvalSemantics(null, uiStrings('en'))).toContain('HEAD n/a;')
   })
 })
 
@@ -248,13 +277,13 @@ describe('THEME_CSS Google-inspired product shell', () => {
     expect(THEME_CSS).toMatch(/button\{[^}]*background:var\(--primary\)/)
     expect(THEME_CSS).toMatch(/table\{[^}]*border-radius:var\(--radius-m\)/)
     expect(THEME_CSS).toMatch(/\[data-tone\]\{[^}]*border-radius:999px/)
-    expect(THEME_CSS).toMatch(/nav\[aria-label="分页"\]\{[^}]*justify-content:space-between/)
+    expect(THEME_CSS).toMatch(/nav\[data-nav="pagination"\]\{[^}]*justify-content:space-between/)
   })
 
   test('keeps mobile controls reachable and stacks action forms without hiding content', () => {
     expect(THEME_CSS).toMatch(/@media \(max-width:719px\)\{[\s\S]*body>header\{[^}]*align-items:flex-start/)
     expect(THEME_CSS).toMatch(/@media \(max-width:719px\)\{[\s\S]*#audit-runner\{[^}]*grid-template-columns:1fr/)
-    expect(THEME_CSS).not.toMatch(/nav\[aria-label="分页"\][^{]*\{[^}]*display:none/)
+    expect(THEME_CSS).not.toMatch(/nav\[data-nav="pagination"\][^{]*\{[^}]*display:none/)
   })
 })
 

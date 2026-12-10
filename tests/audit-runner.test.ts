@@ -4,6 +4,7 @@ import type { ChildProcess, SpawnSyncReturns } from 'node:child_process'
 import { describe, expect, test } from 'vitest'
 
 import { auditTimeoutMs, commandFor, runAuditAgent, runAuditAgentAsync, runAgentText, type AsyncSpawn } from '../src/audit-runner.js'
+import { ConfigError } from '../src/env.js'
 import type { AuditRequest } from '../src/audit.js'
 
 const request: AuditRequest = {
@@ -127,14 +128,21 @@ describe('audit runner adapters', () => {
 })
 
 describe('auditTimeoutMs', () => {
-  test('defaults to 60 minutes and honors a positive override', () => {
-    delete process.env.URTEXT_AUDIT_TIMEOUT_MS
-    expect(auditTimeoutMs()).toBe(3_600_000)
-    process.env.URTEXT_AUDIT_TIMEOUT_MS = '120000'
-    expect(auditTimeoutMs()).toBe(120_000)
-    process.env.URTEXT_AUDIT_TIMEOUT_MS = '0'
-    expect(auditTimeoutMs()).toBe(3_600_000)
-    delete process.env.URTEXT_AUDIT_TIMEOUT_MS
+  test('defaults to 60 minutes, honors a positive override, rejects an invalid one', () => {
+    try {
+      delete process.env.URTEXT_AUDIT_TIMEOUT_MS
+      expect(auditTimeoutMs()).toBe(3_600_000)
+      process.env.URTEXT_AUDIT_TIMEOUT_MS = '120000'
+      expect(auditTimeoutMs()).toBe(120_000)
+      // Present-but-invalid fails fast rather than silently reverting to the
+      // default: this knob decides whether an audit is allowed to finish.
+      for (const bad of ['0', '-5', 'abc', '']) {
+        process.env.URTEXT_AUDIT_TIMEOUT_MS = bad
+        expect(() => auditTimeoutMs()).toThrow(/must be a positive integer/)
+      }
+    } finally {
+      delete process.env.URTEXT_AUDIT_TIMEOUT_MS
+    }
   })
 })
 
@@ -272,5 +280,28 @@ describe('runAgentText (injected fake child)', () => {
     const result = await runAgentText('explain this', { id: 'claude' }, hangingChild)
     delete process.env.URTEXT_AUDIT_TIMEOUT_MS
     expect(result).toMatchObject({ kind: 'rejected', message: 'agent timed out' })
+  })
+})
+
+describe('a misconfigured audit timeout', () => {
+  // The environment is the operator's problem, not the auditor's output. When
+  // the read sat inside each runner's try/catch, a typo'd value surfaced as
+  // `auditor output is not valid JSON` and never reached the CLI's
+  // [invalid_env] boundary.
+  const idleChild = ((..._args: unknown[]) => {
+    const child = new EventEmitter() as unknown as ChildProcess
+    Object.assign(child, { stdout: new EventEmitter(), stdin: { end: () => {} }, kill: () => {} })
+    return child
+  }) as AsyncSpawn
+
+  test('propagates out of every runner instead of being blamed on the auditor', async () => {
+    try {
+      process.env.URTEXT_AUDIT_TIMEOUT_MS = 'abc'
+      expect(() => runAuditAgent(request, { id: 'claude' }, () => response('{}'))).toThrow(ConfigError)
+      await expect(runAuditAgentAsync(request, { id: 'claude' }, idleChild)).rejects.toThrow(ConfigError)
+      await expect(runAgentText('explain this', { id: 'claude' }, idleChild)).rejects.toThrow(ConfigError)
+    } finally {
+      delete process.env.URTEXT_AUDIT_TIMEOUT_MS
+    }
   })
 })

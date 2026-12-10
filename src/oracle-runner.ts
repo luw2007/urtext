@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 
+import { positiveIntEnv } from './env.js'
 import type { ParsedClause } from './clause-parser.js'
 
 export type Verdict = 'pass' | 'fail' | 'pending'
@@ -58,8 +59,7 @@ interface VitestJsonReport {
 const OUTPUT_CAP = 4_000
 
 /** Per-oracle wall-clock budget; override for slow gates (e.g. Docker suites). */
-const envTimeout = Number(process.env.URTEXT_ORACLE_TIMEOUT_MS)
-const ORACLE_TIMEOUT_MS = Number.isInteger(envTimeout) && envTimeout > 0 ? envTimeout : 300_000
+const oracleTimeoutMs = (): number => positiveIntEnv('URTEXT_ORACLE_TIMEOUT_MS', 300_000)
 
 const capOutput = (stdout: string, stderr: string): string => {
   const combined = `${stdout}\n${stderr}`.trim()
@@ -169,7 +169,7 @@ export const runTestBatch = (
     const run = spawnSync(
       vitestBin,
       ['run', '--reporter=json', `--outputFile=${reportPath}`, '--reporter=dot', ...refs],
-      { cwd: workspaceRoot, encoding: 'utf8', timeout: ORACLE_TIMEOUT_MS }
+      { cwd: workspaceRoot, encoding: 'utf8', timeout: oracleTimeoutMs() }
     )
     const report = readReport(reportPath)
     if (report === null) {
@@ -215,7 +215,7 @@ export const runTestBatch = (
 }
 
 const runCommand = (command: string, args: string[], cwd: string): OracleResult => {
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: ORACLE_TIMEOUT_MS })
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout: oracleTimeoutMs() })
   if (result.error) {
     return { verdict: 'fail', exitCode: null, output: String(result.error) }
   }

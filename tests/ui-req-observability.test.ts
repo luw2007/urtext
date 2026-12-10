@@ -129,7 +129,7 @@ describe('uncovered intent console projection', () => {
     expect(queue).toContain('&lt;uncovered&gt;')
     expect(queue).not.toContain('Uncovered intent (999)')
     const tableIndex = queue.indexOf('<table>')
-    const paginationIndex = queue.indexOf('<nav aria-label="分页">')
+    const paginationIndex = queue.indexOf('<nav data-nav="pagination"')
     const uncoveredIndex = queue.indexOf('id="uncovered-intent"')
     expect(tableIndex).toBeGreaterThanOrEqual(0)
     expect(paginationIndex).toBeGreaterThan(tableIndex)

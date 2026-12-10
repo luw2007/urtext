@@ -367,13 +367,13 @@ describe('S4 acceptance — compiled server: paginated console routes (pageSize=
     const specsBody = await specsRes.text()
     expect(specsBody).toContain('<html')
     // Fixture ships 5 live clauses; pageSize:2 (scripts/ui-acceptance-server.ts) => 3 pages.
-    expect(specsBody).toContain('第 1/3 页')
+    expect(specsBody).toContain('page 1/3')
 
     const specsPage2Res = await fetch(`${server.url}/specs?page=2`)
     expect(specsPage2Res.status).toBe(200)
     const specsPage2Body = await specsPage2Res.text()
     expect(specsPage2Body).toContain('<html')
-    expect(specsPage2Body).toContain('第 2/3 页')
+    expect(specsPage2Body).toContain('page 2/3')
 
     const decisionsRes = await fetch(`${server.url}/decisions`)
     expect(decisionsRes.status).toBe(200)

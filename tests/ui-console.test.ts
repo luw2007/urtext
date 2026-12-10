@@ -13,8 +13,11 @@ import { scanWorkspace } from '../src/scanner.js'
 import type { StatusItem } from '../src/status.js'
 import { verifyWorkspace } from '../src/verifier.js'
 import { renderConsoleFamilyPage, renderConsolePage, type ConsoleRoute } from '../src/ui/render-console.js'
-import { CONSOLE_SCRIPT } from '../src/ui/console-script.js'
+import { consoleScript } from '../src/ui/console-script.js'
 import { esc } from '../src/ui/html.js'
+import { uiStrings } from '../src/ui/strings.js'
+
+const EN_CONSOLE_SCRIPT = consoleScript(uiStrings('en'))
 
 let db: Database
 const tempDirs: string[] = []
@@ -69,14 +72,14 @@ describe('console-family shell and route ownership', () => {
       const bodyStart = html.indexOf('<body>')
       const skipIdx = html.indexOf('<a class="skip" href="#main">')
       const headerIdx = html.indexOf('<header>')
-      const navIdx = html.indexOf('<nav aria-label="页面导航">')
+      const navIdx = html.indexOf('<nav data-nav="page" aria-label="Page navigation">')
       const mainIdx = html.indexOf('<main id="main">')
       expect(bodyStart).toBeLessThan(skipIdx)
       expect(skipIdx).toBeLessThan(headerIdx)
       expect(headerIdx).toBeLessThan(navIdx)
       expect(navIdx).toBeLessThan(mainIdx)
       expect((html.match(/<h1[ >]/g) ?? [])).toHaveLength(1)
-      expect(html).toContain('<html lang="zh-CN">')
+      expect(html).toContain('<html lang="en">')
     }
   })
 
@@ -104,7 +107,7 @@ describe('console-family shell and route ownership', () => {
     ] as const
     for (const [route, hrefs] of cases) {
       const html = render(route, snapshot)
-      const start = html.indexOf('<nav aria-label="页面导航">')
+      const start = html.indexOf('<nav data-nav="page" aria-label="Page navigation">')
       const nav = html.slice(start, html.indexOf('</nav>', start) + 6)
       expect([...nav.matchAll(/href="([^"]+)"/g)].map((match) => match[1])).toEqual(hrefs)
       expect((html.match(/aria-current="page"/g) ?? [])).toHaveLength(1)
@@ -114,7 +117,7 @@ describe('console-family shell and route ownership', () => {
   test('page-two refresh preserves the canonical page without audit parameters', () => {
     const snapshot = buildUiSnapshot(db, setupRepo())
     const html = render('specs', snapshot, 2, 1)
-    const start = html.indexOf('<nav aria-label="页面导航">')
+    const start = html.indexOf('<nav data-nav="page" aria-label="Page navigation">')
     const nav = html.slice(start, html.indexOf('</nav>', start) + 6)
     expect([...nav.matchAll(/href="([^"]+)"/g)].map((match) => match[1])).toEqual([
       '/',
@@ -179,7 +182,7 @@ describe('console-family shell and route ownership', () => {
     for (const route of ['queue', 'agent'] as const) {
       const html = render(route, snapshot)
       expect(html).toContain('<meta name="csrf-token" content="tok">')
-      expect(html).toContain(CONSOLE_SCRIPT)
+      expect(html).toContain(EN_CONSOLE_SCRIPT)
     }
     for (const route of ['specs', 'decisions'] as const) {
       const html = render(route, snapshot)
@@ -200,16 +203,16 @@ describe('console-family shell and route ownership', () => {
         expect(table).toContain('<th scope="col">')
       }
       expect(mainListTableCount(html)).toBe(1)
-      expect(html).not.toContain('<nav aria-label="分页">')
+      expect(html).not.toContain('<nav data-nav="pagination"')
     }
   })
 
   test('single-page table captions report full route totals', () => {
     const snapshot = buildUiSnapshot(db, setupRepo())
-    expect(render('queue', snapshot)).toContain('<caption>Your queue (共 1 条 · 第 1/1 页)</caption>')
-    expect(render('agent', snapshot)).toContain('<caption>Agent lane (共 1 条 · 第 1/1 页)</caption>')
-    expect(render('specs', snapshot)).toContain('<caption>All Specs (共 2 条 · 第 1/1 页)</caption>')
-    expect(render('decisions', snapshot)).toContain('<caption>Decided manual clauses at HEAD (共 0 条 · 第 1/1 页)</caption>')
+    expect(render('queue', snapshot)).toContain('<caption>Your queue (1 items · page 1/1)</caption>')
+    expect(render('agent', snapshot)).toContain('<caption>Agent lane (1 items · page 1/1)</caption>')
+    expect(render('specs', snapshot)).toContain('<caption>All Specs (2 items · page 1/1)</caption>')
+    expect(render('decisions', snapshot)).toContain('<caption>Decided manual clauses at HEAD (0 items · page 1/1)</caption>')
   })
 })
 
@@ -223,7 +226,7 @@ describe('queue projection and unmapped remediation', () => {
     expect(first).toContain(`data-row="${human[0]!.key}"`)
     expect(first).not.toContain(`data-row="${human[1]!.key}"`)
     expect(second).toContain(`data-row="${human[1]!.key}"`)
-    expect(first).toContain('第 1 / 共')
+    expect(first).toContain('Page 1 of')
     expect(second).toContain('rel="prev" href="/"')
   })
 
@@ -233,9 +236,9 @@ describe('queue projection and unmapped remediation', () => {
       expect((page.match(/id="decision-form-0"/g) ?? [])).toHaveLength(1)
       expect(page).toContain('<label for="decision-note-0">Reason</label>')
       expect(page).toContain('<textarea id="decision-note-0" name="note">')
-      const start = page.indexOf('<nav aria-label="分页">')
+      const start = page.indexOf('<nav data-nav="pagination"')
       const pagination = page.slice(start, page.indexOf('</nav>', start) + 6)
-      expect(pagination).toContain('第 ')
+      expect(pagination).toContain('Page ')
       expect(pagination).toContain('aria-disabled="true"')
     }
   })
@@ -294,13 +297,13 @@ describe('queue projection and unmapped remediation', () => {
     }
     const html = render('queue', input, 1, 2)
     expect((html.match(/data-banner="unmapped">/g) ?? [])).toHaveLength(1)
-    expect(html).toContain('⚠ 100 个未归属变更（工作区级，git diff HEAD，未跟踪文件不在检测范围）— 详见下方 Your queue 行')
+    expect(html).toContain('⚠ 100 unattributed change(s) (workspace-wide: git diff HEAD plus untracked files) — see the rows below')
     expect((html.match(/urtext map/g) ?? [])).toHaveLength(2)
     expect((html.match(/urtext ack/g) ?? [])).toHaveLength(2)
     expect(html).not.toContain('workspace-alert-title')
-    expect(html).toContain('映射：<code>urtext map &lt;spec&gt;#&lt;clause&gt; &lt;bad&gt;.ts:1-1</code>')
-    expect(html).toContain('确认例外：<code>urtext ack &lt;bad&gt;.ts:1-1 &lt;reason&gt;</code>')
-    expect(html).toContain('<br>或先修改对应 spec，再刷新状态。</small>')
+    expect(html).toContain('Map it: <code>urtext map &lt;spec&gt;#&lt;clause&gt; &lt;bad&gt;.ts:1-1</code>')
+    expect(html).toContain('Ack the exception: <code>urtext ack &lt;bad&gt;.ts:1-1 &lt;reason&gt;</code>')
+    expect(html).toContain('<br>Or edit the matching spec first, then refresh.</small>')
     expect(html).not.toContain('data-banner="unmapped-error"')
   })
 
@@ -308,13 +311,13 @@ describe('queue projection and unmapped remediation', () => {
     const snapshot = buildUiSnapshot(db, setupRepo())
     const hunks = render('specs', { ...snapshot, unmapped: [{ filePath: 'bad.ts', lineStart: 2, lineEnd: 3 }], unmappedError: null })
     expect(hunks).toContain('data-banner="unmapped">')
-    expect(hunks).toContain('<a href="/">在 Your queue 处理</a>')
+    expect(hunks).toContain('<a href="/">handle them in Your queue</a>')
     expect(hunks).not.toContain('urtext map')
     expect(hunks).not.toContain('data-banner="unmapped-error"')
     const failed = render('decisions', { ...snapshot, unmapped: [], unmappedError: '<git failed>' })
     expect(failed).toContain('data-banner="unmapped-error"')
     expect(failed).toContain('&lt;git failed&gt;')
-    expect(failed).toContain('<a href="/">在 Your queue 查看</a>')
+    expect(failed).toContain('<a href="/">see them in Your queue</a>')
     expect(failed).not.toContain('data-banner="unmapped">')
   })
 })
@@ -341,7 +344,7 @@ describe('agent projection and audit controls', () => {
     const html = render('agent', { ...snapshot, status: { ...snapshot.status, items: [] } })
     expect(html).toContain('Audit 0 evidence item(s)')
     expect(html).toContain('<button type="submit" disabled>Run audit</button>')
-    expect(html).toContain('当前没有待审计的证据')
+    expect(html).toContain('no evidence is waiting to be audited')
   })
 
   test('next hints are deduplicated from only the current agent page', () => {
@@ -367,8 +370,8 @@ describe('spec and decision projections', () => {
     expect(mainListTableCount(html)).toBe(1)
     expect(html).toContain('<tbody data-spec="specs/x/spec.md">')
     expect(html).toContain('<tbody data-spec="specs/y/spec.md">')
-    expect(html).toContain('<th colspan="3" scope="rowgroup"><code>specs/x/spec.md</code> (本页 1)</th>')
-    expect(html).toContain('<th colspan="3" scope="rowgroup"><code>specs/y/spec.md</code> (本页 2)</th>')
+    expect(html).toContain('<th colspan="3" scope="rowgroup"><code>specs/x/spec.md</code> (1 on this page)</th>')
+    expect(html).toContain('<th colspan="3" scope="rowgroup"><code>specs/y/spec.md</code> (2 on this page)</th>')
     expect(html).not.toContain('spec-group-')
     expect(html).not.toContain('<h3')
     expect(html).toMatch(/data-state="(fresh|no-evidence)"/)
@@ -379,9 +382,9 @@ describe('spec and decision projections', () => {
     const html = render('specs', snapshot, 2, 1)
     expect(html).toContain(`data-clause="${snapshot.clauses[1]!.specPath}#${snapshot.clauses[1]!.clauseId}"`)
     expect(html).not.toContain(`data-clause="${snapshot.clauses[0]!.specPath}#${snapshot.clauses[0]!.clauseId}"`)
-    expect(html).toContain('(本页 1)')
-    expect(html).toContain('<caption>All Specs (共 3 条 · 第 2/3 页)</caption>')
-    expect(html).toContain('<nav aria-label="分页">')
+    expect(html).toContain('(1 on this page)')
+    expect(html).toContain('<caption>All Specs (3 items · page 2/3)</caption>')
+    expect(html).toContain('<nav data-nav="pagination" aria-label="Pagination">')
   })
 
   test('empty All Specs has no table or pagination navigation', () => {
@@ -389,7 +392,7 @@ describe('spec and decision projections', () => {
     const html = render('specs', { ...snapshot, clauses: [] })
     expect(html).toContain('<h2 id="all-specs-title">All Specs (0)</h2><p>no live clauses</p>')
     expect(mainListTableCount(html)).toBe(0)
-    expect(html).not.toContain('<nav aria-label="分页">')
+    expect(html).not.toContain('<nav data-nav="pagination"')
   })
 
   test('decisions route filters and paginates decided clauses in snapshot order', () => {
@@ -436,8 +439,8 @@ describe('C028 human-projection rendering', () => {
         counts: { ...snapshot.status.counts, agent: 2 },
       },
     })
-    expect(html).toContain('specs/x/spec.md#C001</code> 文本变更 → <code>specs/x/spec.md#C002</code> 证据作废')
-    expect(html).toContain('上游变更 → <code>specs/x/spec.md#C002</code> 证据作废')
+    expect(html).toContain('a text change in <code>specs/x/spec.md#C001</code> voided the evidence for <code>specs/x/spec.md#C002</code>')
+    expect(html).toContain('an upstream change voided the evidence for <code>specs/x/spec.md#C002</code>')
   })
 
   test('renders one DOM feature-health target after alerts and excludes stale evidence from health denominators', () => {
@@ -483,9 +486,9 @@ describe('C028 human-projection rendering', () => {
     expect(html.indexOf('id="feature-health"')).toBeLessThan(html.indexOf('id="your-queue-rows"'))
     expect((html.match(/\bid="feature-health"/g) ?? [])).toHaveLength(1)
     expect(html).toContain('<section id="feature-health-section"')
-    expect(html).toContain('证据 <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
-    expect(html).toContain('元审计 <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
-    expect(html).toContain('高危已批准 <span data-tone="warn" data-state="health-incomplete">⚠ 0/1</span>')
+    expect(html).toContain('evidence <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
+    expect(html).toContain('meta-audit <span data-tone="muted" data-state="health-unavailable">— n/a (0/0)</span>')
+    expect(html).toContain('high-risk approved <span data-tone="warn" data-state="health-incomplete">⚠ 0/1</span>')
   })
 
   test('gives every human row a distinct explain button/output pair and keeps agent rows control-free', () => {
@@ -524,10 +527,10 @@ describe('public renderConsolePage wrapper', () => {
   })
 
   test('keeps script hygiene and sends audit success to the agent route', () => {
-    expect(CONSOLE_SCRIPT).not.toMatch(/\bprompt\(/)
-    expect(CONSOLE_SCRIPT).not.toMatch(/\balert\(/)
-    expect(CONSOLE_SCRIPT).not.toMatch(/\son\w+\s*=/)
-    expect(CONSOLE_SCRIPT).toContain("location.href = '/agent?audit='")
-    expect(CONSOLE_SCRIPT).not.toContain("location.href = '/?audit='")
+    expect(EN_CONSOLE_SCRIPT).not.toMatch(/\bprompt\(/)
+    expect(EN_CONSOLE_SCRIPT).not.toMatch(/\balert\(/)
+    expect(EN_CONSOLE_SCRIPT).not.toMatch(/\son\w+\s*=/)
+    expect(EN_CONSOLE_SCRIPT).toContain("location.href = '/agent?audit='")
+    expect(EN_CONSOLE_SCRIPT).not.toContain("location.href = '/?audit='")
   })
 })

@@ -11,13 +11,16 @@ export interface FeatureDeclaration {
 }
 
 export interface DistillFacts {
-  schema: 'urtext-distill-facts/v1'
+  schema: 'urtext-distill-facts/v2'
   workspaceHead: string | null
   observed: {
     sourceFiles: string[]
     testFiles: string[]
     contractFiles: string[]
     entrypoints: string[]
+    /** Code files in a language this build cannot classify. Empty results are
+     * only trustworthy when this is empty too. */
+    unsupportedFiles: string[]
   }
   declared: {
     features: FeatureDeclaration[]
@@ -181,6 +184,46 @@ const featureDeclarations = (root: string): FeatureDeclaration[] =>
 const isContractFile = (path: string): boolean =>
   path.endsWith('.proto') || path.endsWith('.sql') || path.endsWith('.yaml') || path.endsWith('.yml')
 
+/**
+ * The languages distill can split into source and tests. A language belongs
+ * here only once its test convention is unambiguous from the path alone —
+ * clustering and the observed baseline both depend on that split being right,
+ * and a wrong guess silently files a test under implementation evidence.
+ */
+const LANGUAGES: { id: string; extensions: string[]; isTest: RegExp }[] = [
+  { id: 'typescript', extensions: ['.ts', '.tsx'], isTest: /\.(test|spec)\.tsx?$/ },
+  { id: 'javascript', extensions: ['.js', '.jsx', '.mjs', '.cjs'], isTest: /\.(test|spec)\.(js|jsx|mjs|cjs)$/ },
+  { id: 'go', extensions: ['.go'], isTest: /_test\.go$/ },
+  { id: 'python', extensions: ['.py'], isTest: /(^|\/)(test_[^/]+|[^/]+_test)\.py$/ },
+  { id: 'rust', extensions: ['.rs'], isTest: /(^|\/)tests\/[^/]+\.rs$/ },
+]
+
+/**
+ * Code this build recognises as code but cannot classify. Listing them is the
+ * point: `0 unowned observed file(s)` on a Ruby repository means "distill saw
+ * nothing", not "everything is owned", and the two must not look alike.
+ */
+const UNSUPPORTED_CODE_EXTENSIONS = [
+  '.rb', '.java', '.kt', '.kts', '.swift', '.scala', '.cs', '.php', '.c', '.h', '.cc', '.cpp',
+  '.hpp', '.m', '.mm', '.ex', '.exs', '.erl', '.dart', '.lua', '.jl', '.hs', '.clj', '.zig', '.sh',
+]
+
+const languageOf = (path: string): string | null =>
+  LANGUAGES.find((language) => language.extensions.some((extension) => path.endsWith(extension)))?.id ?? null
+
+const isTestFile = (path: string): boolean =>
+  LANGUAGES.some((language) => language.extensions.some((extension) => path.endsWith(extension)) && language.isTest.test(path))
+
+const isUnsupportedCode = (path: string): boolean =>
+  languageOf(path) === null && UNSUPPORTED_CODE_EXTENSIONS.some((extension) => path.endsWith(extension))
+
+/** Conventional program entrypoints, per language. */
+const isEntrypoint = (path: string): boolean =>
+  path.endsWith('/cli.ts') ||
+  /^cmd\/[^/]+\/main\.go$/.test(path) ||
+  /(^|\/)(main|__main__)\.py$/.test(path) ||
+  /(^|\/)src\/main\.rs$/.test(path)
+
 const domainFor = (path: string): string => {
   const parts = path.split('/')
   const [first, second, third, fourth] = parts
@@ -189,25 +232,24 @@ const domainFor = (path: string): string => {
   if (first === 'cmd' && second) return second
   if (first === 'web' && second === 'src' && third === 'modules' && fourth) return fourth
   if ((first === 'contracts' || first === 'api') && second) return second
+  if (first === 'src' && second && third) return `src/${second}`
   return `platform/${first ?? 'root'}`
 }
 
 export const discover = (workspaceRoot: string): DistillFacts => {
-  const sourceFiles = listFiles(workspaceRoot, '.')
-    .filter((path) => (path.endsWith('.ts') || path.endsWith('.go')) && !path.endsWith('.test.ts') && !path.endsWith('_test.go'))
-    .sort()
-  const testFiles = listFiles(workspaceRoot, '.')
-    .filter((path) => path.endsWith('.test.ts') || path.endsWith('_test.go'))
-    .sort()
-  const contractFiles = listFiles(workspaceRoot, '.').filter(isContractFile).sort()
+  const files = listFiles(workspaceRoot, '.')
+  const sourceFiles = files.filter((path) => languageOf(path) !== null && !isTestFile(path)).sort()
+  const testFiles = files.filter(isTestFile).sort()
+  const contractFiles = files.filter(isContractFile).sort()
   const facts: DistillFacts = {
-    schema: 'urtext-distill-facts/v1',
+    schema: 'urtext-distill-facts/v2',
     workspaceHead: gitHead(workspaceRoot),
     observed: {
       sourceFiles,
       testFiles,
       contractFiles,
-      entrypoints: sourceFiles.filter((path) => path.endsWith('/cli.ts') || /^cmd\/[^/]+\/main\.go$/.test(path)),
+      entrypoints: sourceFiles.filter(isEntrypoint),
+      unsupportedFiles: files.filter(isUnsupportedCode).sort(),
     },
     declared: { features: featureDeclarations(workspaceRoot) },
   }
@@ -682,6 +724,15 @@ export const distillUsage = (): string =>
     '                   Write observed executable test groups to .urtext/distill/baseline.json; validate or run without modifying canonical specs.',
     '  urtext distill l2 [validate]',
     '                   Write one non-normative L2 intent-review draft per structural domain without modifying canonical specs.',
+    '  urtext distill snapshot',
+    '                   Write deterministic product snapshots, including a demo.html player per recorded flow and one document per capability declared in capability-map.md, only under .urtext/distill/snapshot/.',
+    '  urtext distill snapshot validate',
+    '                   Validate persisted product snapshots; writes only under .urtext/distill/snapshot/.',
+    '  urtext distill snapshot flows',
+    '                   List recorded golden-flow status without executing flows.',
+    '  urtext distill snapshot flows run [--domain <id>] [--flow <id>]',
+    '                   Explicitly run matching golden flows, recording a replayable demo cast alongside the trace; writes evidence only under .urtext/distill/snapshot/.',
+    '                   To replay flows at a pinned revision instead of this checkout, see `urtext sandbox`.',
     '  urtext distill promote <draft> --target <feature> --confirm',
     '                   Promote only observed low-risk runnable draft clauses after one feature-level confirmation.'
   ].join('\n')

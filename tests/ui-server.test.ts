@@ -213,9 +213,9 @@ describe('ui server spec impact', () => {
     expect(page.headers.get('content-type')).toContain('text/html')
     const html = await page.text()
     expect(html).toContain('data-state="risk-high"')
-    expect(html).toContain('映射状态')
-    expect(html).toContain('查看全部 Specs')
-    expect(html).toContain('刷新状态')
+    expect(html).toContain('Mapping status')
+    expect(html).toContain('All Specs')
+    expect(html).toContain('Refresh')
     expect(html).toContain('rel="next"')
 
     const api = await fetch(`${server.url}/api/brief?${query}`)
@@ -345,7 +345,7 @@ describe('console-family pagination over HTTP', () => {
       const second = await body('?page=2')
       expect(second).not.toBe(first)
       expect(await body('?page=%32')).toBe(second)
-      const pageCount = Number(first.match(/第 1 \/ 共 (\d+) 页/)?.[1])
+      const pageCount = Number(first.match(/Page 1 of (\d+) /)?.[1])
       expect(await body(`?page=${'9'.repeat(400)}`)).toBe(await body(`?page=${pageCount}`))
       expect(records.length).toBeGreaterThan(0)
       expect(records.every((record) => record.pathClass === 'specs' && record.status === 200 && record.stage === 'handler')).toBe(true)
@@ -381,7 +381,7 @@ describe('console-family pagination over HTTP', () => {
       ] as const
       for (const [path, attribute, expected] of cases) {
         const first = await fetch(`${localServer.url}${path}`).then((response) => response.text())
-        const pageCount = Number(first.match(/第 1 \/ 共 (\d+) 页/)?.[1] ?? 1)
+        const pageCount = Number(first.match(/Page 1 of (\d+) /)?.[1] ?? 1)
         expect(pageCount).toBeGreaterThan(1)
         const pages = [first]
         for (let page = 2; page <= pageCount; page += 1) {
@@ -455,6 +455,23 @@ describe('§9.2 exact JSON media type', () => {
       body: JSON.stringify({ key: 'specs/x/spec.md#C003', verdict: 'maybe' }),
     })
     expect(res.status).toBe(400) // past media-type; rejected by handler validation instead
+  })
+})
+
+describe('one CSRF header name works across both servers', () => {
+  test('`x-csrf-token` is accepted alongside the legacy `x-csrf`, and a forged one still fails', async () => {
+    const csrf = await getCsrf(server.url)
+    const post = (headers: Record<string, string>) =>
+      fetch(`${server.url}/api/decide`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ key: 'specs/x/spec.md#C003', verdict: 'maybe' }),
+      })
+    // 400 = past the csrf stage, rejected by handler validation instead.
+    expect((await post({ 'x-csrf-token': csrf })).status).toBe(400)
+    expect((await post({ 'x-csrf': csrf })).status).toBe(400)
+    expect((await post({ 'x-csrf-token': 'forged' })).status).toBe(403)
+    expect((await post({})).status).toBe(403)
   })
 })
 
@@ -612,6 +629,17 @@ describe('three distinct ledger mechanisms via HTTP', () => {
     await expect(res.json()).resolves.toEqual({ ok: true })
   })
 
+  test('review accepts `verdict` as an alias for `decision`', async () => {
+    const csrf = await getCsrf(server.url)
+    const res = await fetch(`${server.url}/api/review`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-csrf': csrf },
+      body: JSON.stringify({ key: 'specs/x/spec.md#C001', verdict: 'reject' }),
+    })
+    expect(res.status).toBe(200)
+    await expect(res.json()).resolves.toEqual({ ok: true })
+  })
+
   test('audit-run → audit_verdicts ledger via the injected async transport', async () => {
     const localServer = await startUiServerWithDeps(db, root, {
       port: 0,
@@ -713,6 +741,35 @@ describe('internal seam: sentinel/request-ledger proves HTTP guards short-circui
       expect(auditRecord).toMatchObject({ status: 200, stage: 'handler', hostClass: 'loopback', originClass: 'absent' })
     } finally {
       localServer.close()
+    }
+  })
+
+  test('URTEXT_UI_LANG selects the served copy and a typo fails before the port binds', async () => {
+    const previous = process.env.URTEXT_UI_LANG
+    try {
+      process.env.URTEXT_UI_LANG = 'zh'
+      const zhServer = await startUiServerWithDeps(db, root, { port: 0, open: false, decider: 'test' })
+      try {
+        const html = await fetch(zhServer.url).then((response) => response.text())
+        expect(html).toContain('<html lang="zh-CN">')
+        expect(html).toContain('跳到主内容')
+        const brief = await fetch(
+          `${zhServer.url}/brief?spec=specs%2Fx%2Fspec.md&clause=C001`
+        ).then((response) => response.text())
+        expect(brief).toContain('映射状态')
+      } finally {
+        zhServer.close()
+      }
+
+      // Thrown synchronously, before the listener is created: the CLI boundary
+      // turns it into [invalid_env] instead of a 500 on the first render.
+      process.env.URTEXT_UI_LANG = 'zh-CN'
+      expect(() => startUiServerWithDeps(db, root, { port: 0, open: false, decider: 'test' })).toThrow(
+        'URTEXT_UI_LANG must be en or zh'
+      )
+    } finally {
+      if (previous === undefined) delete process.env.URTEXT_UI_LANG
+      else process.env.URTEXT_UI_LANG = previous
     }
   })
 

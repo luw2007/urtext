@@ -488,6 +488,16 @@ export const propagateStale = (
 }
 
 /**
+ * Is this clause declared by a live revision? `impact` answers "nothing depends
+ * on it" for a clause that does not exist, which is indistinguishable from the
+ * same answer about a real clause; callers that take a clause key from a human
+ * must ask this first (the FR direction gets the check for free from
+ * `declaredReqs`).
+ */
+export const isLiveClause = (db: Database, source: ClauseKey): boolean =>
+  liveGraph(db).declared.has(keyOf(source.specPath, source.clauseId))
+
+/**
  * Impact analysis: who breaks if this clause changes? Mechanical readout of
  * the refs graph — reverse closure plus every task citing an affected clause
  * in its feature unit's checklist.

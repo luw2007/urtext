@@ -111,6 +111,7 @@ export interface ManifestVerification {
 
 const CONTRAST_SOURCE_FILES = [
   'src/ui/theme.ts',
+  'src/ui/strings.ts',
   'src/ui/html.ts',
   'src/ui/contracts.ts',
   'src/ui/pagination.ts',
@@ -551,13 +552,13 @@ export const accessibleNameSource = (node: AxNode): string => (node.name.trim().
 
 
 export const PAGE_AX_LINK_SELECTORS: Record<string, string[]> = {
-  console: ['.skip', 'header', 'nav[aria-label="页面导航"]', 'main', 'h1', '#feature-health', '#queue-explain-btn', 'button[data-explain-key]', 'table', 'th[scope="col"]'],
-  agent: ['.skip', 'header', 'nav[aria-label="页面导航"]', 'main', 'h1', '#audit-runner', 'table', 'th[scope="col"]'],
-  specs: ['.skip', 'header', 'nav[aria-label="页面导航"]', 'main', 'h1', 'table', 'th[scope="col"]', 'nav[aria-label="分页"]'],
-  'specs-page-2': ['.skip', 'header', 'nav[aria-label="页面导航"]', 'main', 'h1', 'table', 'th[scope="col"]', 'nav[aria-label="分页"]'],
-  decisions: ['.skip', 'header', 'nav[aria-label="页面导航"]', 'main', 'h1', 'table', 'th[scope="col"]'],
-  brief: ['.skip', 'header', 'nav[aria-label="页面导航"]', 'main', 'h1', '[data-section="neighborhood"]', 'details[data-section="blame-diff"]', '#raw-brief-title', '#review-form', '#explain-btn'],
-  error: ['.skip', 'header', 'nav[aria-label="页面导航"]', 'main', 'h1', '[role="alert"]'],
+  console: ['.skip', 'header', 'nav[data-nav="page"]', 'main', 'h1', '#feature-health', '#queue-explain-btn', 'button[data-explain-key]', 'table', 'th[scope="col"]'],
+  agent: ['.skip', 'header', 'nav[data-nav="page"]', 'main', 'h1', '#audit-runner', 'table', 'th[scope="col"]'],
+  specs: ['.skip', 'header', 'nav[data-nav="page"]', 'main', 'h1', 'table', 'th[scope="col"]', 'nav[data-nav="pagination"]'],
+  'specs-page-2': ['.skip', 'header', 'nav[data-nav="page"]', 'main', 'h1', 'table', 'th[scope="col"]', 'nav[data-nav="pagination"]'],
+  decisions: ['.skip', 'header', 'nav[data-nav="page"]', 'main', 'h1', 'table', 'th[scope="col"]'],
+  brief: ['.skip', 'header', 'nav[data-nav="page"]', 'main', 'h1', '[data-section="neighborhood"]', 'details[data-section="blame-diff"]', '#raw-brief-title', '#review-form', '#explain-btn'],
+  error: ['.skip', 'header', 'nav[data-nav="page"]', 'main', 'h1', '[role="alert"]'],
 }
 
 export const collectPageAxLinks = async (
@@ -620,13 +621,13 @@ export const PAGE_SPECIFIC_SELECTORS: PageSpecificExpectation[] = [
   { page: 'agent', selector: '#queue-explain-btn', expectedCount: 0 },
   { page: 'agent', selector: 'button[data-explain-key]', expectedCount: 0 },
   { page: 'agent', selector: '[data-causal]', expectedCount: 1 },
-  { page: 'specs', selector: 'nav[aria-label="分页"]', expectedCount: 1 },
+  { page: 'specs', selector: 'nav[data-nav="pagination"]', expectedCount: 1 },
   { page: 'specs', selector: 'a[rel="prev"]', expectedCount: 0 },
   { page: 'specs', selector: 'a[rel="next"]', expectedCount: 1 },
   { page: 'specs', selector: '#audit-runner', expectedCount: 0 },
   { page: 'specs', selector: '#uncovered-intent', expectedCount: 0 },
   { page: 'specs', selector: '#feature-health', expectedCount: 0 },
-  { page: 'specs-page-2', selector: 'nav[aria-label="分页"]', expectedCount: 1 },
+  { page: 'specs-page-2', selector: 'nav[data-nav="pagination"]', expectedCount: 1 },
   { page: 'specs-page-2', selector: 'a[rel="prev"]', expectedCount: 1 },
   { page: 'specs-page-2', selector: 'a[rel="next"]', expectedCount: 1 },
   { page: 'specs-page-2', selector: '#feature-health', expectedCount: 0 },

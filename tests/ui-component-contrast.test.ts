@@ -82,6 +82,7 @@ const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ContrastManif
 
 const SOURCE_FILES = [
   'src/ui/theme.ts',
+  'src/ui/strings.ts',
   'src/ui/html.ts',
   'src/ui/contracts.ts',
   'src/ui/pagination.ts',
@@ -109,7 +110,7 @@ const renderFixture = (fixture: Fixture): string => {
 }
 
 describe('ui contrast manifest — freshness', () => {
-  test('sourceContractSha256 matches the eight source files + fixtureMatrix bytes, re-read now', () => {
+  test('sourceContractSha256 matches the nine source files + fixtureMatrix bytes, re-read now', () => {
     const hash = createHash('sha256')
     for (const path of SOURCE_FILES) hash.update(frame(path, readFileSync(join(ROOT, path))))
     hash.update(frame('fixtureMatrix', Buffer.from(JSON.stringify(manifest.fixtureMatrix), 'utf8')))
@@ -297,8 +298,8 @@ const SELECTOR_DETECTORS: Record<string, (html: string) => boolean> = {
   body: (html) => /<body>/.test(html),
   main: (html) => /<main id="main">/.test(html),
   'body>header code': (html) => /<header>[\s\S]*?<code>/.test(bodyOnly(html)),
-  'body>nav a': (html) => /<nav aria-label="页面导航">[\s\S]*?<a\s/.test(bodyOnly(html)),
-  'body>nav a[aria-current=page]': (html) => /<nav aria-label="页面导航">[\s\S]*?<a[^>]*aria-current="page"/.test(bodyOnly(html)),
+  'body>nav a': (html) => /<nav data-nav="page"[^>]*>[\s\S]*?<a\s/.test(bodyOnly(html)),
+  'body>nav a[aria-current=page]': (html) => /<nav data-nav="page"[^>]*>[\s\S]*?<a[^>]*aria-current="page"/.test(bodyOnly(html)),
   '.nav-refresh': (html) => /<a class="nav-refresh"\s/.test(bodyOnly(html)),
   caption: (html) => /<caption>/.test(bodyOnly(html)),
   'thead th': (html) => /<thead>[\s\S]*?<th(?:\s|>)/.test(bodyOnly(html)),

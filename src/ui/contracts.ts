@@ -4,6 +4,8 @@
  * the I1 cutover re-exports from here.
  */
 import type { Brief, BriefMapping, ClauseTarget } from '../brief.js'
+import { parsePositiveInt } from '../env.js'
+import type { UiLang } from './strings.js'
 
 export interface UiRenderConfig {
   diffOpenMaxLines: number
@@ -18,12 +20,7 @@ export const DEFAULT_UI_RENDER_CONFIG: UiRenderConfig = {
 const DIFF_OPEN_MAX_LINES_ENV = 'URTEXT_UI_DIFF_OPEN_MAX_LINES'
 const DIFF_DISPLAY_MAX_LINES_ENV = 'URTEXT_UI_DIFF_DISPLAY_MAX_LINES'
 
-export const parsePositiveInt = (name: string, raw: string): number => {
-  if (!/^\d+$/.test(raw)) throw new Error(`${name} must be a positive integer, got ${JSON.stringify(raw)}`)
-  const value = Number(raw)
-  if (!Number.isInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer, got ${JSON.stringify(raw)}`)
-  return value
-}
+export { parsePositiveInt }
 
 /** Reads validated render thresholds from the environment. Unset variables
  * fall back to the default; present-but-invalid values fail fast. */
@@ -103,4 +100,6 @@ export interface BriefPageInput {
   facts: ReviewFacts
   view: SpecImpactView
   config: UiRenderConfig
+  /** Omitted means `DEFAULT_UI_LANG`; the renderer never reads the environment. */
+  lang?: UiLang
 }

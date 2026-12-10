@@ -175,8 +175,12 @@ describe('adjudicate (risk-tier gate)', () => {
       evidenceVerdict: 'missing',
       auditVerdict: 'unaudited',
       decision: 'human',
+      // Evidence exists at rev 1 and the file is now rev 2: detached, not absent.
+      supersededFrom: [1, 2],
     })
-    expect(report.decisions[0]?.reasons).toContain('no evidence — run `urtext verify`')
+    expect(report.decisions[0]?.reasons).toContain(
+      'evidence superseded — specs/x/spec.md moved rev 1→2; re-run `urtext verify`'
+    )
   })
 
   test('failing evidence forces a human', () => {

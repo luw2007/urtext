@@ -65,8 +65,9 @@ export interface MappingClaim {
 }
 
 export type MapOutcome =
-  | { kind: 'mapped'; id: number; commitSha: string }
-  | { kind: 'acked'; id: number; commitSha: string }
+  /** `lineStart`/`lineEnd` are the RECORDED range — the observed hunk, not the claim. */
+  | { kind: 'mapped'; id: number; commitSha: string; lineStart: number; lineEnd: number }
+  | { kind: 'acked'; id: number; commitSha: string; lineStart: number; lineEnd: number }
   | {
       kind: 'rejected'
       code: 'unknown_clause' | 'unverified_range' | 'git_failed'
@@ -96,6 +97,22 @@ const git = (args: string[], cwd: string): { ok: boolean; stdout: string; error:
     return { ok: false, stdout: '', error: (result.stderr ?? String(result.error)).trim() }
   }
   return { ok: true, stdout: result.stdout ?? '', error: '' }
+}
+
+/**
+ * The two ways a workspace can have no HEAD to diff against, named before git
+ * gets a chance to answer with its own usage text: `git diff HEAD` outside a
+ * repository prints ~120 lines about `--no-index`, and in a repository with no
+ * commits it prints "ambiguous argument 'HEAD'". Neither says what to do.
+ */
+const noHeadReason = (workspaceRoot: string): string | null => {
+  if (!git(['rev-parse', '--git-dir'], workspaceRoot).ok) {
+    return 'not a git repository — urtext attributes working-tree changes against HEAD, so run this inside your repository (or `git init` here)'
+  }
+  if (!git(['rev-parse', '--verify', 'HEAD'], workspaceRoot).ok) {
+    return 'this repository has no commits yet — make an initial commit, then urtext can diff the working tree against HEAD'
+  }
+  return null
 }
 
 interface StatusPath {
@@ -177,6 +194,8 @@ const statusFallback = (
 const observedDiffHunks = (
   workspaceRoot: string
 ): { hunks: ObservedDiffHunk[] } | { error: string } => {
+  const noHead = noHeadReason(workspaceRoot)
+  if (noHead !== null) return { error: noHead }
   const diff = git(['diff', '--unified=0', 'HEAD'], workspaceRoot)
   if (!diff.ok) return { error: `git diff failed: ${diff.error}` }
   const status = git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], workspaceRoot)
@@ -371,7 +390,13 @@ export const recordMapping = (
       claim.note ?? null,
       timestamp
     )
-  return { kind: 'mapped', id: Number(inserted.lastInsertRowid), commitSha: verified.sha }
+  return {
+    kind: 'mapped',
+    id: Number(inserted.lastInsertRowid),
+    commitSha: verified.sha,
+    lineStart: verified.hunk.lineStart,
+    lineEnd: verified.hunk.lineEnd,
+  }
 }
 
 /**
@@ -404,7 +429,13 @@ export const recordAck = (
       ack.note,
       timestamp
     )
-  return { kind: 'acked', id: Number(inserted.lastInsertRowid), commitSha: verified.sha }
+  return {
+    kind: 'acked',
+    id: Number(inserted.lastInsertRowid),
+    commitSha: verified.sha,
+    lineStart: verified.hunk.lineStart,
+    lineEnd: verified.hunk.lineEnd,
+  }
 }
 
 interface MappingRow {
