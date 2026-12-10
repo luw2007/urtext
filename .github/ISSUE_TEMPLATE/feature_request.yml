@@ -1,0 +1,22 @@
+name: Feature request
+description: Propose an improvement to Urtext.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Give a concrete example and explain where the current behavior falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Proposed behavior
+      description: What should Urtext do in that example, and how would you know it worked?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: If you tried a workaround, what limitation did you encounter?

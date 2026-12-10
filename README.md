@@ -2,6 +2,8 @@
 
 English | [简体中文](README.zh-CN.md)
 
+[![CI](https://github.com/luw2007/urtext/actions/workflows/pull-request-gates.yml/badge.svg?branch=master)](https://github.com/luw2007/urtext/actions/workflows/pull-request-gates.yml) [![Node.js >=22](https://img.shields.io/badge/Node.js-%3E%3D22-43853D)](https://nodejs.org/) [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 > **The ur-text of your system. Code is just an interpretation.**
 
 In classical music publishing, an *Urtext* edition strips away generations of
@@ -74,6 +76,11 @@ for how it differs from Spec Kit and its peers.
 ## Status
 
 Current v0 delivery status and implementation boundaries: [documentation wiki status](docs/wiki/index.md#status).
+
+## Contributing
+
+- Setup and PR gate requirements: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Private vulnerability reporting: [SECURITY.md](SECURITY.md)
 
 ## License
 

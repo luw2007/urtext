@@ -1,0 +1,27 @@
+name: Bug report
+description: Report reproducible, unexpected behavior in Urtext.
+body:
+  - type: markdown
+    attributes:
+      value: For suspected vulnerabilities, [report privately](https://github.com/luw2007/urtext/security/advisories/new) instead.
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the Urtext version or commit, Node.js version, and OS.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest spec or input and the exact command you ran.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: Describe what you expected and paste the relevant output. Remove secrets first.
+    validations:
+      required: true

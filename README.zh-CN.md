@@ -2,6 +2,8 @@
 
 [English](README.md) | 简体中文
 
+[![CI](https://github.com/luw2007/urtext/actions/workflows/pull-request-gates.yml/badge.svg?branch=master)](https://github.com/luw2007/urtext/actions/workflows/pull-request-gates.yml) [![Node.js >=22](https://img.shields.io/badge/Node.js-%3E%3D22-43853D)](https://nodejs.org/) [![MIT 许可证](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 > **你的系统的 ur-text。代码只是其一种解释。**
 
 在古典音乐出版中，*Urtext* 版本会剥离一代代编辑改动，恢复作曲家的原始意图——每一次演奏都要回应的唯一权威来源。
@@ -59,6 +61,11 @@ urtext verify  # 任一子句的 oracle 失败时以退出码 1 结束；证据�
 ## 状态
 
 当前 v0 交付状态与实现边界见[中文 Wiki 状态页](docs/zh-CN/wiki/index.md#状态)。
+
+## 参与贡献
+
+- 开发环境搭建与 PR 门禁要求：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 私下报告安全漏洞：[SECURITY.md](SECURITY.md)
 
 ## 许可证
 
